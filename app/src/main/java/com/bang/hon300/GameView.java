@@ -26,7 +26,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     static final float PI = (float) Math.PI;
     static final int ST_TITLE = 0, ST_PLAY = 1, ST_CLEAR = 2, ST_OVER = 3, ST_ALL = 4;
     static final int[] STAGE_TOTAL = {30, 60, 100, 150, 220, 300};
-    static final String[] STAGE_NAME = {"마을 어귀", "대나무 숲", "강변 다리", "산성 앞", "불타는 성문", "천수각"};
+    static final String[] STAGE_NAME = {"마을 입구", "대나무 숲", "강가 다리", "산성 앞", "성문 돌파", "천수각 꼭대기"};
 
     static final int P_IDLE = 0, P_RUN = 1, P_AIR = 2, P_ATK = 3, P_AIRATK = 4, P_DASH = 5, P_SP = 6, P_HURT = 7, P_DEAD = 8;
     static final int E_WALK = 0, E_WIND = 1, E_ATK = 2, E_HURT = 3;
@@ -56,10 +56,13 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     static final float[] PO_LIMP = {0.0f, 2.6f, 0.3f, 2.2f, 0.4f, 0.5f, -0.3f, -0.4f, -0.2f, 0.3f};
 
     // 색 (외곽선 없는 단색 플래시 감성)
-    static final int C_SKY = 0xFFF4DCB4, C_SUN = 0xFFF7A54A, C_FAR = 0xFFE5B78C, C_MID = 0xFFC58B63,
-            C_NEAR = 0xFF8E5A40, C_GROUND = 0xFF3A2A21, C_GTOP = 0xFF2A1E18, C_TEXT = 0xFF2B1D16;
-    static final int C_PLAYER = 0xFF101010, C_SCARF = 0xFFD23A3A, C_BLADE = 0xFFF2F2F2;
-    static final int[] E_COLOR = {0xFF5E2525, 0xFF23405E, 0xFF5E4C23, 0xFF2E2E2E, 0xFF000000};
+    static final int C_SKY = 0xFFFFFFFF, C_FAR = 0xFFF0F0F0, C_MID = 0xFFE4E4E4, C_GROUND = 0xFFFFFFFF,
+            C_GTOP = 0xFF000000, C_TEXT = 0xFF000000, C_DUST = 0xFFBBBBBB, C_STAR = 0xFFFFE14A;
+    static final int C_PLAYER = 0xFF000000, C_SCARF = 0xFFE02020, C_BLADE = 0xFF222222, C_SWORD = 0xFF9A9A9A;
+    static final int[] E_COLOR = {0xFF8A8A8A, 0xFF6F8FB0, 0xFFA88450, 0xFF555555, 0xFF000000};
+    static final String[] HIT_WORDS = {"퍽!", "팍!", "빡!", "퍼억!", "쾅!!", "콰앙!!"};
+    static final String[] SHOUTS = {"우오오!", "덤벼라!", "잡아라!", "저놈이다!", "에잇!", "가자아!", "와아아!"};
+    static final String[] DIE_WORDS = {"으악!", "크헉", "꾸엑", "아얏!", "히익!"};
 
     // ===== 시스템 =====
     private Thread thread;
@@ -70,7 +73,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     private final Random rnd = new Random();
     private final SharedPreferences prefs;
 
-    private float sc = 1f, vw = 1280f;
+    private float sc = 1f, ox, oy;
+    private final float vw = 1280f;
     private float time;
 
     // ===== 게임 상태 =====
@@ -104,6 +108,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         float x, y, vx, vy, hp, maxHp, s, speed, range, off, wind, dmg, t, cd, flash, rot, spin, fade, animPh;
         int type, state, dir = 1, lastHit = -1, color, weapon;
         boolean dead, bounced, fired, boss;
+        String say;
+        float sayT;
         final float[] pose = new float[10];
     }
 
@@ -169,8 +175,9 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     @Override
     public void surfaceChanged(SurfaceHolder h, int f, int w, int hgt) {
         synchronized (lock) {
-            sc = hgt / VH;
-            vw = w / sc;
+            sc = Math.min(w / vw, hgt / VH);
+            ox = (w - vw * sc) / 2f;
+            oy = (hgt - VH * sc) / 2f;
             layoutButtons();
             buildBackground();
         }
@@ -206,6 +213,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     try { holder.unlockCanvasAndPost(c); } catch (Exception ignored) { }
                 }
             }
+            long spent = (System.nanoTime() - now) / 1000000L;
+            if (spent < 33) { try { Thread.sleep(33 - spent); } catch (InterruptedException ignored) { } }
         }
     }
 
@@ -237,7 +246,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             if (!cancel) {
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     if (i == upIdx) continue;
-                    float x = e.getX(i) / sc, y = e.getY(i) / sc;
+                    float x = (e.getX(i) - ox) / sc, y = (e.getY(i) - oy) / sc;
                     if (x < vw * 0.45f) {
                         if (y > 420) {
                             if (x < (bL[0] + bR[0]) * 0.5f) l = true; else r = true;
@@ -281,7 +290,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         combo = 0;
         if (fresh) { hp = 100; sp = 0; maxCombo = 0; }
         else hp = Math.min(100, hp + 40);
-        banner = "STAGE " + (si + 1) + "  ·  " + STAGE_NAME[si];
+        banner = (si + 1) + "면  ·  " + STAGE_NAME[si] + "  ·  " + STAGE_TOTAL[si] + "명";
         bannerT = 2.2f;
         state = ST_PLAY;
         stateT = 0;
@@ -339,7 +348,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             doneWait = 1.6f;
             slowT = 1.2f;
             flashT = 0.25f;
-            banner = "전원 격파!";
+            banner = "전부 해치웠다!";
             bannerT = 1.6f;
         }
         if (stageDone) {
@@ -395,7 +404,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     prot = 0;
                     atkId++;
                     hitCircle(px, py - 60, 380, 30, 750, -800, true);
-                    addParticle(2, px, py - 60, 0, 0, 0.5f, 40, 0xFFFFFFFF, 0);
+                    addParticle(2, px, py - 60, 0, 0, 0.5f, 14, 0xFF000000, 0);
                     addParticle(2, px, py - 60, 0, 0, 0.35f, 20, C_SCARF, 0);
                     flashT = 0.2f;
                     shake = 22;
@@ -418,9 +427,9 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     else if (atkN == 1) addSlashDir(px + pdir * 30, py - 85, 112, 1.2f, -3.0f, 24, 0.2f);
                     else {
                         addSlashDir(px + pdir * 35, py - 95, 145, -2.6f, 3.5f, 38, 0.26f);
-                        addParticle(2, px + pdir * 150, GY, 0, 0, 0.35f, 10, 0xFFFFFFFF, 0);
+                        addParticle(2, px + pdir * 150, GY, 0, 0, 0.35f, 5, 0xFF000000, 0);
                         for (int i = 0; i < 8; i++)
-                            addParticle(1, px + pdir * (110 + rnd.nextFloat() * 90), GY - 5, pdir * rnd.nextFloat() * 200, -rnd.nextFloat() * 260, 0.5f, 10 + rnd.nextFloat() * 10, 0xFF8E6E58, 0);
+                            addParticle(1, px + pdir * (110 + rnd.nextFloat() * 90), GY - 5, pdir * rnd.nextFloat() * 200, -rnd.nextFloat() * 260, 0.5f, 10 + rnd.nextFloat() * 10, C_DUST, 0);
                     }
                 }
                 if (pt >= A0 && pt <= A1) {
@@ -451,7 +460,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                 pvx += (mv * 410 - pvx) * Math.min(1, dt * (ground ? 18 : 8));
                 if (eS && sp >= 100) {
                     pst = P_SP; pt = 0; sp = 0; spTick = 0; flashT = 0.15f;
-                    banner = "필살 · 회오리 베기"; bannerT = 0.9f;
+                    banner = "필살! 회오리 베기!!"; bannerT = 0.9f;
                     break;
                 }
                 if (eD && dashCd <= 0) { startDash(); break; }
@@ -463,7 +472,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                 if (eJ && ground) {
                     pvy = -980;
                     for (int i = 0; i < 5; i++)
-                        addParticle(1, px, GY - 4, (rnd.nextFloat() - 0.5f) * 240, -rnd.nextFloat() * 80, 0.4f, 8 + rnd.nextFloat() * 6, 0xFF8E6E58, 0);
+                        addParticle(1, px, GY - 4, (rnd.nextFloat() - 0.5f) * 240, -rnd.nextFloat() * 80, 0.4f, 8 + rnd.nextFloat() * 6, C_DUST, 0);
                     ground = false;
                 }
                 pst = ground ? (Math.abs(pvx) > 40 ? P_RUN : P_IDLE) : P_AIR;
@@ -476,7 +485,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         if (py >= GY) {
             if (pvy > 700) {
                 for (int i = 0; i < 6; i++)
-                    addParticle(1, px, GY - 4, (rnd.nextFloat() - 0.5f) * 300, -rnd.nextFloat() * 90, 0.4f, 8 + rnd.nextFloat() * 8, 0xFF8E6E58, 0);
+                    addParticle(1, px, GY - 4, (rnd.nextFloat() - 0.5f) * 300, -rnd.nextFloat() * 90, 0.4f, 8 + rnd.nextFloat() * 8, C_DUST, 0);
             }
             py = GY;
             pvy = 0;
@@ -518,7 +527,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         } else if (!bossSpawned && alive <= 2) {
             spawnEnemy(T_BOSS);
             bossSpawned = true;
-            banner = "적장 등장!";
+            banner = "대장 등장!!";
             bannerT = 1.8f;
             shake = 16;
         }
@@ -553,6 +562,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             default: e.s = 2.0f; e.hp = 220 + stage * 90; e.speed = 130; e.range = 130; e.wind = 0.6f; e.dmg = 20; e.weapon = 4; e.boss = true;
         }
         if (!e.boss) e.hp *= hpMul;
+        if (e.boss) { e.say = "내가 상대해주마!"; e.sayT = 2.5f; }
+        else if (rnd.nextFloat() < 0.3f) { e.say = SHOUTS[rnd.nextInt(SHOUTS.length)]; e.sayT = 1.2f; }
         e.maxHp = e.hp;
         enemies.add(e);
         spawned++;
@@ -572,7 +583,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                         e.vy = -e.vy * 0.3f;
                         e.vx *= 0.5f;
                         e.bounced = true;
-                        addParticle(1, e.x, GY - 4, 0, -40, 0.4f, 12 * e.s, 0xFF8E6E58, 0);
+                        addParticle(1, e.x, GY - 4, 0, -40, 0.4f, 12 * e.s, C_DUST, 0);
                     } else {
                         e.vy = 0;
                         e.vx *= Math.max(0, 1 - dt * 8);
@@ -588,6 +599,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             }
             e.flash -= dt;
             e.cd -= dt;
+            e.sayT -= dt;
             boolean ground = e.y >= GY - 0.5f;
             float dx = px - e.x, adx = Math.abs(dx);
             int face = dx > 0 ? 1 : -1;
@@ -633,7 +645,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                         e.fired = true;
                         if (e.weapon >= 2) {
                             float r = e.boss ? 120 : e.weapon == 3 ? 70 : 50;
-                            addSlashColor(e.x + e.dir * 20 * e.s, e.y - 60 * e.s, r, e.dir, -1.4f, 2.4f, e.boss ? 30 : 16, 0.2f, e.boss ? 0xFFB02020 : 0xFFDDDDDD);
+                            addSlashColor(e.x + e.dir * 20 * e.s, e.y - 60 * e.s, r, e.dir, -1.4f, 2.4f, e.boss ? 30 : 16, 0.2f, e.boss ? 0xFFB02020 : 0xFF666666);
                         }
                         float reach = e.range + e.off + 40 * e.s;
                         if (adx < reach && (dx * e.dir) > -20 && py > e.y - 130 * e.s)
@@ -676,7 +688,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                 continue;
             }
             if (s[1] >= GY) {
-                addParticle(1, s[0], GY - 4, 0, -30, 0.3f, 8, 0xFF8E6E58, 0);
+                addParticle(1, s[0], GY - 4, 0, -30, 0.3f, 8, C_DUST, 0);
                 stones.remove(i);
             }
         }
@@ -692,13 +704,13 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         pvy = heavy ? -480 : -200;
         prot = 0;
         for (int i = 0; i < 8; i++)
-            addParticle(0, px, py - 60, (rnd.nextFloat() - 0.5f) * 800, -rnd.nextFloat() * 500, 0.3f, 4, 0xFFFFFFFF, 0);
+            addParticle(0, px, py - 60, (rnd.nextFloat() - 0.5f) * 800, -rnd.nextFloat() * 500, 0.3f, 3, C_SCARF, 0);
         if (hp <= 0) {
             hp = 0;
             pst = P_DEAD;
             pt = 0;
             slowT = 1.5f;
-            banner = "패배...";
+            banner = "으윽… 당했다";
             bannerT = 1.5f;
         } else {
             pst = P_HURT;
@@ -720,7 +732,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         for (int i = stones.size() - 1; i >= 0; i--) {
             float[] s = stones.get(i);
             if (s[0] > lx && s[0] < rx && s[1] > y0 && s[1] < y1) {
-                burst(s[0], s[1], 6, 0xFFFFFFFF);
+                burst(s[0], s[1], 6, 0xFF000000);
                 stones.remove(i);
             }
         }
@@ -737,7 +749,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         for (int i = stones.size() - 1; i >= 0; i--) {
             float[] s = stones.get(i);
             float dx = s[0] - cx, dy = s[1] - cy;
-            if (dx * dx + dy * dy < r * r) { burst(s[0], s[1], 6, 0xFFFFFFFF); stones.remove(i); }
+            if (dx * dx + dy * dy < r * r) { burst(s[0], s[1], 6, 0xFF000000); stones.remove(i); }
         }
     }
 
@@ -753,8 +765,10 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         else if (heavy && e.state == E_WIND) { e.state = E_HURT; e.t = 0.25f; }
 
         float hx = e.x - dir * 8, hy = e.y - 58 * e.s;
-        burst(hx, hy, heavy ? 14 : 8, 0xFFFFFFFF);
-        addParticle(3, hx, hy - 30, dir * 60, -220, 0.55f, heavy ? 34 : 26, 0xFF2B1D16, Math.round(dmg));
+        addParticle(4, hx, hy, 0, 0, 0.14f, heavy ? 46 : 32, C_STAR, rnd.nextFloat() * 6);
+        burst(hx, hy, heavy ? 8 : 4, 0xFF000000);
+        if (heavy || rnd.nextFloat() < 0.45f)
+            addParticle(5, hx + dir * 20, hy - 40, dir * 40, -160, 0.5f, heavy ? 44 : 30, C_TEXT, heavy ? 4 + rnd.nextInt(2) : rnd.nextInt(4));
 
         combo++;
         comboT = 1.6f;
@@ -773,10 +787,12 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             e.spin = dir * (8 + rnd.nextFloat() * 10);
             killed++;
             hp = Math.min(100, hp + 0.6f);
-            burst(hx, hy, 12, e.boss ? 0xFFD23A3A : 0xFFFFF2C8);
-            addParticle(2, hx, hy, 0, 0, 0.3f, 6, 0xFFFFFFFF, 0);
+            burst(hx, hy, 10, e.boss ? C_SCARF : 0xFF000000);
+            addParticle(2, hx, hy, 0, 0, 0.3f, 6, 0xFF000000, 0);
+            if (rnd.nextFloat() < 0.35f || e.boss)
+                addParticle(5, hx, hy - 70, dir * 80, -200, 0.7f, e.boss ? 48 : 26, C_SCARF, 10 + rnd.nextInt(DIE_WORDS.length));
             if (e.boss) { slowT = 1.0f; flashT = 0.2f; shake = 24; hitStop = 0.15f; }
-            if (killed % 50 == 0 && killed < total) { banner = killed + "명 돌파!"; bannerT = 1.2f; }
+            if (killed % 50 == 0 && killed < total) { banner = killed + "명째! 아직 멀었다"; bannerT = 1.2f; }
         }
     }
 
@@ -903,98 +919,107 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         for (int i = 0; i < SMAX; i++) if (slLife[i] > 0) slLife[i] -= dt;
     }
 
-    // ================= 렌더 =================
+    // ================= 렌더 (플래시 감성: 흰 배경 + 검은 선) =================
     private void buildBackground() {
-        farPath = mountains(0.2f, 470, 90, 210, 260, 11);
-        midPath = mountains(0.45f, 545, 40, 130, 180, 23);
-        nearPath = mountains(0.75f, 585, 10, 45, 110, 37);
+        farPath = mountains(0.2f, 430, 60, 150, 300, 11);
+        midPath = mountains(0.45f, 520, 30, 90, 200, 23);
+        nearPath = null;
     }
 
     private Path mountains(float factor, float base, float hMin, float hMax, float step, long seed) {
         Random r = new Random(seed);
         Path p = new Path();
         float w = WORLD * factor + vw + 400;
-        p.moveTo(-200, VH);
+        p.moveTo(-200, GY);
         p.lineTo(-200, base);
         for (float x = -200; x <= w; x += step * (0.6f + r.nextFloat() * 0.8f)) {
-            p.lineTo(x, base - hMin - r.nextFloat() * (hMax - hMin));
-            p.lineTo(x + step * 0.5f, base - r.nextFloat() * hMin * 0.5f);
+            float pk = step * (0.4f + r.nextFloat() * 0.3f);
+            p.quadTo(x + pk * 0.5f, base - hMin - r.nextFloat() * (hMax - hMin), x + pk, base);
         }
-        p.lineTo(w, VH);
+        p.lineTo(w, GY);
         p.close();
         return p;
     }
 
     private void render(Canvas c) {
+        c.drawColor(0xFF000000);
         c.save();
+        c.translate(ox, oy);
         c.scale(sc, sc);
+        c.clipRect(0, 0, vw, VH);
         float cam = state == ST_TITLE ? WORLD / 2 - vw / 2 : camX;
 
-        // 배경 (패럴랙스)
+        // 배경
         c.drawColor(C_SKY);
-        fill.setColor(C_SUN);
-        c.drawCircle(vw * 0.72f - cam * 0.03f, 250, 115, fill);
         drawLayer(c, farPath, C_FAR, cam * 0.2f);
         drawLayer(c, midPath, C_MID, cam * 0.45f);
-        drawLayer(c, nearPath, C_NEAR, cam * 0.75f);
 
         float shx = (rnd.nextFloat() - 0.5f) * shake, shy = (rnd.nextFloat() - 0.5f) * shake;
         c.save();
         c.translate(-cam + shx, shy);
 
-        // 지면 + 소품
+        // 지면: 흰 바닥 + 검은 선 하나
         fill.setColor(C_GROUND);
-        c.drawRect(cam - 50, GY, cam + vw + 50, VH + 20, fill);
-        fill.setColor(C_GTOP);
-        c.drawRect(cam - 50, GY, cam + vw + 50, GY + 8, fill);
-        drawGate(c, 520);
-        drawGate(c, 1650);
-        drawGate(c, 2550);
-        fill.setColor(C_GTOP);
-        c.drawRect(-30, GY - 260, -10, GY, fill);
-        c.drawRect(WORLD + 10, GY - 260, WORLD + 30, GY, fill);
+        c.drawRect(cam - 60, GY, cam + vw + 60, VH + 30, fill);
+        line.setColor(C_GTOP);
+        line.setStrokeWidth(3);
+        c.drawLine(cam - 60, GY, cam + vw + 60, GY, line);
+        // 바닥 무늬 (짧은 회색 대시) — 스크롤 체감용
+        line.setColor(0xFFCCCCCC);
+        line.setStrokeWidth(2);
+        float start = (float) Math.floor((cam - 60) / 90) * 90;
+        for (float x = start; x < cam + vw + 60; x += 90) c.drawLine(x, GY + 22, x + 26, GY + 22, line);
+        for (float x = start + 45; x < cam + vw + 60; x += 90) c.drawLine(x, GY + 58, x + 18, GY + 58, line);
+        // 월드 끝 표지판
+        drawSign(c, 20, "← 끝");
+        drawSign(c, WORLD - 20, "끝 →");
 
-        // 적 (죽은 것 먼저)
+        // 쓰러진 적
         for (int i = 0; i < enemies.size(); i++) {
             Enemy e = enemies.get(i);
             if (!e.dead) continue;
             float a = clamp01(1 - (e.fade - 0.8f) / 0.5f);
-            drawStick(c, e.x, e.y, e.s, e.dir * -1, PO_LIMP, e.color, e.rot, e.weapon, false, a, true);
+            drawStick(c, e.x, e.y, e.s, -e.dir, PO_LIMP, e.color, e.rot, e.weapon, false, a, true);
         }
+        // 살아있는 적
         for (int i = 0; i < enemies.size(); i++) {
             Enemy e = enemies.get(i);
             if (e.dead) continue;
-            int col = e.flash > 0 ? 0xFFFFFFFF : e.state == E_WIND && ((int) (time * 20) & 1) == 0 ? lighten(e.color) : e.color;
+            int col = e.flash > 0 ? C_SCARF : e.color;
             drawStick(c, e.x, e.y, e.s, e.dir, e.pose, col, 0, e.weapon, false, 1, false);
-            if (e.boss) { // 적장 투구 뿔
-                fill.setColor(col);
-                path.reset();
-                float hx = e.x + e.dir * 18 * e.s, hy = e.y - 112 * e.s;
-                path.moveTo(hx - 14 * e.s, hy);
-                path.lineTo(hx - 26 * e.s, hy - 34 * e.s);
-                path.lineTo(hx, hy - 8 * e.s);
-                path.lineTo(hx + 26 * e.s, hy - 34 * e.s);
-                path.lineTo(hx + 14 * e.s, hy);
-                path.close();
-                c.drawPath(path, fill);
+            float top = e.y - 125 * e.s;
+            if (e.boss) {
+                fill.setColor(C_SCARF); // 빨간 눈
+                c.drawCircle(e.x + e.dir * 6 * e.s, e.y - 105 * e.s, 2.2f * e.s, fill);
+                drawOutlined(c, "대장", e.x, top - 6, 20, C_SCARF);
             }
+            if (e.state == E_WIND && state == ST_PLAY) drawOutlined(c, "!", e.x, top - (e.boss ? 30 : 4), 34, C_SCARF);
+            else if (e.sayT > 0 && e.say != null) drawBubble(c, e.say, e.x, top - (e.boss ? 30 : 6));
         }
 
         // 플레이어
         if (state != ST_TITLE) {
-            boolean blink = inv > 0 && pst != P_DASH && pst != P_SP && pst != P_DEAD && ((int) (time * 25) & 1) == 0;
+            boolean blink = inv > 0 && pst != P_DASH && pst != P_SP && pst != P_DEAD && ((int) (time * 20) & 1) == 0;
             float r = pst == P_DEAD ? -pdir * PI / 2 * clamp01(pt * 3) : prot;
             if (!blink) drawStick(c, px, py, 1f, pdir, pose, C_PLAYER, r, 1, true, 1, pst == P_DEAD);
         } else {
             setPose(tmpPose, 0.12f, -0.35f, 0.9f, 0.5f + (float) Math.sin(time * 3) * 0.04f, 1.0f, -0.3f, -0.25f, 0.4f, -0.35f, 0.9f);
-            drawStick(c, WORLD / 2 - vw * 0.22f, GY, 1.3f, 1, tmpPose, C_PLAYER, 0, 1, true, 1, false);
+            float tx = WORLD / 2 - vw * 0.28f;
+            drawStick(c, tx, GY, 1.4f, 1, tmpPose, C_PLAYER, 0, 1, true, 1, false);
+            // 타이틀 장식용 적 무리
+            for (int i = 0; i < 7; i++) {
+                setPose(tmpPose, 0.08f, -0.3f, 0.9f, 0.4f, 1.1f, -0.3f, -0.2f, 0.35f, -0.3f, 0.9f);
+                tmpPose[0] += (float) Math.sin(time * 3 + i) * 0.05f;
+                drawStick(c, WORLD / 2 + vw * 0.08f + i * 62, GY, i == 6 ? 1.6f : 1f, -1, tmpPose, E_COLOR[i % 4], 0, i % 3 == 0 ? 2 : 0, false, 1, false);
+            }
+            drawBubble(c, "덤벼라!", tx + 10, GY - 190);
         }
 
         // 돌
-        fill.setColor(0xFF4A3A30);
+        fill.setColor(0xFF000000);
         for (int i = 0; i < stones.size(); i++) {
             float[] s = stones.get(i);
-            c.drawCircle(s[0], s[1], 9, fill);
+            c.drawCircle(s[0], s[1], 8, fill);
         }
 
         drawSlashes(c);
@@ -1002,8 +1027,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         c.restore();
 
         // 화면 효과
-        if (flashT > 0) { fill.setColor(Color.argb((int) (Math.min(1, flashT * 4) * 160), 255, 255, 255)); c.drawRect(0, 0, vw, VH, fill); }
-        if (redT > 0) { fill.setColor(Color.argb((int) (Math.min(1, redT * 4) * 90), 200, 20, 20)); c.drawRect(0, 0, vw, VH, fill); }
+        if (flashT > 0) { fill.setColor(Color.argb((int) (Math.min(1, flashT * 4) * 130), 255, 225, 74)); c.drawRect(0, 0, vw, VH, fill); }
+        if (redT > 0) { fill.setColor(Color.argb((int) (Math.min(1, redT * 4) * 80), 230, 20, 20)); c.drawRect(0, 0, vw, VH, fill); }
 
         if (state == ST_TITLE) drawTitle(c);
         else {
@@ -1011,10 +1036,15 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             if (state == ST_PLAY) drawControls(c);
             else drawResult(c);
         }
+        // 플래시 무비 테두리
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(4);
+        c.drawRect(2, 2, vw - 2, VH - 2, line);
         c.restore();
     }
 
     private void drawLayer(Canvas c, Path p, int color, float off) {
+        if (p == null) return;
         c.save();
         c.translate(-off, 0);
         fill.setColor(color);
@@ -1022,34 +1052,69 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         c.restore();
     }
 
-    private void drawGate(Canvas c, float x) {
-        fill.setColor(0xFF6E3A2A);
-        c.drawRect(x - 90, GY - 230, x - 72, GY, fill);
-        c.drawRect(x + 72, GY - 230, x + 90, GY, fill);
-        c.drawRect(x - 125, GY - 250, x + 125, GY - 230, fill);
-        c.drawRect(x - 105, GY - 200, x + 105, GY - 188, fill);
+    private void drawSign(Canvas c, float x, String s) {
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(3);
+        c.drawLine(x, GY, x, GY - 70, line);
+        fill.setColor(0xFFFFFFFF);
+        c.drawRect(x - 40, GY - 95, x + 40, GY - 65, fill);
+        c.drawRect(x - 40, GY - 95, x + 40, GY - 65, line);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setStyle(Paint.Style.FILL);
+        text.setColor(0xFF000000);
+        text.setTextSize(18);
+        c.drawText(s, x, GY - 73, text);
     }
 
-    private static int lighten(int c) {
-        int r = Math.min(255, Color.red(c) + 90), g = Math.min(255, Color.green(c) + 90), b = Math.min(255, Color.blue(c) + 90);
-        return Color.rgb(r, g, b);
+    /** 흰 테두리 글씨 (플래시 게임 특유의 외곽선 텍스트) */
+    private void drawOutlined(Canvas c, String s, float x, float y, float size, int color) {
+        text.setTextSize(size);
+        text.setStyle(Paint.Style.STROKE);
+        text.setStrokeWidth(size * 0.16f + 2);
+        text.setColor(0xFFFFFFFF);
+        c.drawText(s, x, y, text);
+        text.setStyle(Paint.Style.FILL);
+        text.setColor(color);
+        c.drawText(s, x, y, text);
     }
 
-    /** 스틱맨 — 각도는 '아래 방향 0, 앞쪽 +' 기준. 단색, 외곽선 없음 */
+    private void drawBubble(Canvas c, String s, float x, float y) {
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setStyle(Paint.Style.FILL);
+        text.setTextSize(18);
+        float w = text.measureText(s) + 18;
+        fill.setColor(0xFFFFFFFF);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(2);
+        c.drawRect(x - w / 2, y - 26, x + w / 2, y, fill);
+        c.drawRect(x - w / 2, y - 26, x + w / 2, y, line);
+        path.reset();
+        path.moveTo(x - 6, y);
+        path.lineTo(x, y + 9);
+        path.lineTo(x + 6, y);
+        c.drawPath(path, fill);
+        c.drawLine(x - 6, y, x, y + 9, line);
+        c.drawLine(x, y + 9, x + 6, y, line);
+        text.setColor(0xFF000000);
+        c.drawText(s, x, y - 7, text);
+    }
+
+    /** 스틱맨 — 각도는 '아래 방향 0, 앞쪽 +' 기준. 가는 선 + 꽉 찬 머리 */
     private void drawStick(Canvas c, float x, float y, float s, int dir, float[] p, int col, float rot, int weapon,
                            boolean scarf, float alpha, boolean lying) {
-        final float T = 24, S = 24, TOR = 36, UA = 19, FA = 19, HR = 11;
+        final float T = 24, S = 24, TOR = 36, UA = 19, FA = 19, HR = 10;
+        final float LW = 4.2f;
         float bkx = sin(p[5]) * T, bky = cos(p[5]) * T;
         float bfx = bkx + sin(p[5] + p[6]) * S, bfy = bky + cos(p[5] + p[6]) * S;
         float fkx = sin(p[7]) * T, fky = cos(p[7]) * T;
         float ffx = fkx + sin(p[7] + p[8]) * S, ffy = fky + cos(p[7] + p[8]) * S;
         float maxDy = Math.max(Math.max(bfy, ffy), Math.max(bky, fky));
-        float hx = x, hy = lying ? y - 12 * s : y - maxDy * s;
+        float hx = x, hy = lying ? y - 10 * s : y - maxDy * s;
 
         int a = Math.round(alpha * 255);
         line.setColor(col);
         line.setAlpha(a);
-        line.setStrokeWidth(6.5f * s);
+        line.setStrokeWidth(LW * s);
         fill.setColor(col);
         fill.setAlpha(a);
 
@@ -1057,56 +1122,45 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         if (rot != 0) c.rotate(rot * 57.29578f, hx, hy - 20 * s);
 
         float nx = hx + dir * sin(p[0]) * TOR * s, ny = hy - cos(p[0]) * TOR * s;
-        float shx = hx + dir * sin(p[0]) * (TOR - 4) * s, shy = hy - cos(p[0]) * (TOR - 4) * s;
+        float shX = hx + dir * sin(p[0]) * (TOR - 4) * s, shY = hy - cos(p[0]) * (TOR - 4) * s;
         float headX = hx + dir * sin(p[0]) * (TOR + HR + 2) * s, headY = hy - cos(p[0]) * (TOR + HR + 2) * s;
 
-        // 뒷팔
-        limb(c, shx, shy, p[1], p[2], UA, FA, s, dir);
-        // 뒷다리
+        limb(c, shX, shY, p[1], p[2], UA, FA, s, dir);
         c.drawLine(hx, hy, hx + dir * bkx * s, hy + bky * s, line);
         c.drawLine(hx + dir * bkx * s, hy + bky * s, hx + dir * bfx * s, hy + bfy * s, line);
-        // 목도리
-        if (scarf) {
-            line.setColor(C_SCARF);
-            line.setStrokeWidth(5.5f * s);
-            path.reset();
-            path.moveTo(nx, ny + 3 * s);
-            float sp = Math.max(-1, Math.min(1, pvx / 400f));
-            for (int i = 1; i <= 4; i++) {
-                float px2 = nx - dir * i * (11 + Math.abs(sp) * 5) * s;
-                float py2 = ny + 3 * s + i * (5 - Math.abs(sp) * 3) * s + (float) Math.sin(time * 16 + i * 1.3f) * i * 1.6f * s;
-                path.lineTo(px2, py2);
-            }
-            c.drawPath(path, line);
-            line.setColor(col);
-            line.setAlpha(a);
-            line.setStrokeWidth(6.5f * s);
-        }
-        // 몸통
         c.drawLine(hx, hy, nx, ny, line);
-        // 앞다리
         c.drawLine(hx, hy, hx + dir * fkx * s, hy + fky * s, line);
         c.drawLine(hx + dir * fkx * s, hy + fky * s, hx + dir * ffx * s, hy + ffy * s, line);
-        // 머리
         c.drawCircle(headX, headY, HR * s, fill);
-        // 앞팔 + 무기
-        float ex = shx + dir * sin(p[3]) * UA * s, ey = shy + cos(p[3]) * UA * s;
+        // 머리띠 (플레이어)
+        if (scarf) {
+            line.setColor(C_SCARF);
+            line.setStrokeWidth(3.5f * s);
+            float bx = headX - dir * HR * 0.9f * s, by = headY - 2 * s;
+            float sp2 = Math.max(-1, Math.min(1, pvx / 400f));
+            float wave = (float) Math.sin(time * 18) * 3 * s;
+            c.drawLine(bx, by, bx - dir * (14 + Math.abs(sp2) * 8) * s, by + (6 - Math.abs(sp2) * 4) * s + wave, line);
+            c.drawLine(bx, by, bx - dir * (10 + Math.abs(sp2) * 6) * s, by + (11 - Math.abs(sp2) * 5) * s - wave, line);
+            line.setColor(col);
+            line.setAlpha(a);
+            line.setStrokeWidth(LW * s);
+        }
+        float ex = shX + dir * sin(p[3]) * UA * s, ey = shY + cos(p[3]) * UA * s;
         float ha = p[3] + p[4];
         float handX = ex + dir * sin(ha) * FA * s, handY = ey + cos(ha) * FA * s;
-        c.drawLine(shx, shy, ex, ey, line);
+        c.drawLine(shX, shY, ex, ey, line);
         c.drawLine(ex, ey, handX, handY, line);
         if (weapon > 0) {
             float wa = ha + p[9];
             float wx = dir * sin(wa), wy = cos(wa);
             float len, wid; int wc;
             switch (weapon) {
-                case 1: len = 50; wid = 4; wc = C_BLADE; break;
-                case 2: len = 20; wid = 4; wc = 0xFFCCCCCC; break;
-                case 3: len = 42; wid = 11; wc = col; break;
-                default: len = 58; wid = 6; wc = 0xFF8A1C1C; break;
+                case 1: len = 50; wid = 3; wc = C_SWORD; break;
+                case 2: len = 20; wid = 3; wc = C_SWORD; break;
+                case 3: len = 42; wid = 8; wc = 0xFF7A5A3A; break;
+                default: len = 58; wid = 4; wc = 0xFF555555; break;
             }
-            line.setStrokeWidth(5 * s);
-            c.drawLine(handX - wx * 6 * s, handY - wy * 6 * s, handX + wx * 4 * s, handY + wy * 4 * s, line); // 손잡이
+            c.drawLine(handX - wx * 6 * s, handY - wy * 6 * s, handX + wx * 4 * s, handY + wy * 4 * s, line);
             line.setColor(wc);
             line.setAlpha(a);
             line.setStrokeWidth(wid * s);
@@ -1125,39 +1179,57 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     private static float sin(float a) { return (float) Math.sin(a); }
     private static float cos(float a) { return (float) Math.cos(a); }
 
+    /** 휘두름 궤적: 검은 초승달 안에 흰 초승달 → 외곽선 있는 '슈욱' 모양 */
     private void drawSlashes(Canvas c) {
         final int N = 18;
         for (int i = 0; i < SMAX; i++) {
             if (slLife[i] <= 0) continue;
             float age = slMax[i] - slLife[i];
-            float k = Math.min(1f, age / (slMax[i] * 0.35f));
-            float alpha = clamp01(slLife[i] / slMax[i] * 1.3f);
+            float k = Math.min(1f, age / (slMax[i] * 0.3f));
+            float alpha = clamp01(slLife[i] / slMax[i] * 1.4f);
             float sw = slSw[i] * k;
             for (int layer = 0; layer < 2; layer++) {
-                float th = slTh[i] * (layer == 0 ? 1f : 0.45f);
+                float th = slTh[i] * (layer == 0 ? 1f : 0.6f);
+                float rOut = slR[i] - (layer == 0 ? 0 : 3);
                 path.reset();
                 for (int j = 0; j <= N; j++) {
                     float aa = slA0[i] + sw * j / N;
-                    float px2 = slX[i] + cos(aa) * slR[i], py2 = slY[i] + sin(aa) * slR[i];
+                    float px2 = slX[i] + cos(aa) * rOut, py2 = slY[i] + sin(aa) * rOut;
                     if (j == 0) path.moveTo(px2, py2); else path.lineTo(px2, py2);
                 }
                 for (int j = N; j >= 0; j--) {
                     float aa = slA0[i] + sw * j / N;
                     float t = (float) j / N;
-                    float rr = slR[i] - th * (float) Math.sin(PI * Math.pow(t, 0.7));
+                    float rr = rOut - th * (float) Math.sin(PI * Math.pow(t, 0.7));
                     path.lineTo(slX[i] + cos(aa) * rr, slY[i] + sin(aa) * rr);
                 }
                 path.close();
-                int col = layer == 0 ? slCol[i] : 0xFFFFF6D0;
-                fill.setColor(col);
-                fill.setAlpha((int) (alpha * (layer == 0 ? 210 : 255)));
+                fill.setColor(layer == 0 ? slCol[i] : 0xFFFFFFFF);
+                fill.setAlpha((int) (alpha * 255));
                 c.drawPath(path, fill);
             }
         }
         fill.setAlpha(255);
     }
 
+    private void drawStar(Canvas c, float x, float y, float r, float rot) {
+        path.reset();
+        for (int i = 0; i < 16; i++) {
+            float a = rot + i * PI / 8;
+            float rr = (i & 1) == 0 ? r : r * 0.42f;
+            float qx = x + cos(a) * rr, qy = y + sin(a) * rr;
+            if (i == 0) path.moveTo(qx, qy); else path.lineTo(qx, qy);
+        }
+        path.close();
+        fill.setColor(C_STAR);
+        c.drawPath(path, fill);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(2.5f);
+        c.drawPath(path, line);
+    }
+
     private void drawParticles(Canvas c) {
+        text.setTextAlign(Paint.Align.CENTER);
         for (int i = 0; i < PMAX; i++) {
             if (ptLife[i] <= 0) continue;
             float f = ptLife[i] / ptMax[i];
@@ -1171,7 +1243,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     break;
                 case 1:
                     fill.setColor(ptColor[i]);
-                    fill.setAlpha((int) (f * 200));
+                    fill.setAlpha((int) (f * 220));
                     c.drawCircle(ptX[i], ptY[i], ptSize[i] * (1.6f - f * 0.6f), fill);
                     break;
                 case 2:
@@ -1180,150 +1252,155 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     line.setStrokeWidth(ptSize[i] * f + 1);
                     c.drawCircle(ptX[i], ptY[i], 20 + (1 - f) * 260, line);
                     break;
-                case 3:
-                    text.setColor(ptColor[i]);
-                    text.setAlpha(a);
-                    text.setTextSize(ptSize[i]);
-                    c.drawText(String.valueOf((int) ptVal[i]), ptX[i], ptY[i], text);
+                case 4: // 노란 별 타격
+                    drawStar(c, ptX[i], ptY[i], ptSize[i] * (0.6f + f * 0.6f), ptVal[i]);
                     break;
+                case 5: { // 의성어
+                    int idx = (int) ptVal[i];
+                    String w = idx >= 10 ? DIE_WORDS[idx - 10] : HIT_WORDS[idx];
+                    float pop = f > 0.85f ? 1.3f : 1f;
+                    drawOutlined(c, w, ptX[i], ptY[i], ptSize[i] * pop, ptColor[i]);
+                    break;
+                }
             }
         }
-        text.setAlpha(255);
+        line.setAlpha(255);
         fill.setAlpha(255);
     }
 
-    private void drawHud(Canvas c) {
-        // HP
-        fill.setColor(0x55000000);
-        c.drawRect(30, 28, 330, 48, fill);
-        fill.setColor(C_SCARF);
-        c.drawRect(30, 28, 30 + 300 * hp / 100f, 48, fill);
-        // 필살 게이지
-        fill.setColor(0x55000000);
-        c.drawRect(30, 56, 250, 66, fill);
-        fill.setColor(sp >= 100 && ((int) (time * 6) & 1) == 0 ? 0xFFFFFFFF : 0xFFF2B33E);
-        c.drawRect(30, 56, 30 + 220 * sp / 100f, 66, fill);
+    private void drawBar(Canvas c, float x, float y, float w, float h, float v, int col) {
+        fill.setColor(0xFFFFFFFF);
+        c.drawRect(x, y, x + w, y + h, fill);
+        fill.setColor(col);
+        c.drawRect(x, y, x + w * clamp01(v), y + h, fill);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(2.5f);
+        c.drawRect(x, y, x + w, y + h, line);
+    }
 
+    private void drawHud(Canvas c) {
         text.setTextAlign(Paint.Align.LEFT);
-        text.setColor(C_TEXT);
-        text.setTextSize(22);
-        c.drawText("STAGE " + (stage + 1) + "  " + STAGE_NAME[stage], 30, 98, text);
+        drawOutlined(c, "체력", 24, 46, 20, C_TEXT);
+        drawBar(c, 74, 28, 260, 22, hp / 100f, C_SCARF);
+        drawOutlined(c, "필살", 24, 80, 20, C_TEXT);
+        drawBar(c, 74, 64, 200, 14, sp / 100f, sp >= 100 && ((int) (time * 6) & 1) == 0 ? 0xFFFFFFFF : C_STAR);
+        drawOutlined(c, (stage + 1) + "면 : " + STAGE_NAME[stage], 24, 116, 20, C_TEXT);
 
         // 남은 적
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(22);
-        c.drawText("남은 적", vw / 2, 40, text);
-        text.setTextSize(68);
-        c.drawText(String.valueOf(Math.max(0, total - killed)), vw / 2, 104, text);
+        drawOutlined(c, "남은 적", vw / 2, 38, 22, C_TEXT);
+        drawOutlined(c, Math.max(0, total - killed) + "명", vw / 2, 100, 64, C_TEXT);
 
         // 콤보
         if (combo >= 2) {
             text.setTextAlign(Paint.Align.RIGHT);
-            text.setTextSize(52 + comboPop * 18);
-            text.setColor(combo >= 50 ? C_SCARF : C_TEXT);
-            c.drawText(String.valueOf(combo), vw - 120, 90, text);
-            text.setTextSize(22);
-            text.setColor(C_TEXT);
-            c.drawText("HIT", vw - 70, 90, text);
+            drawOutlined(c, combo + " 콤보!", vw - 30, 80, 40 + comboPop * 16, combo >= 50 ? C_SCARF : C_TEXT);
             text.setTextAlign(Paint.Align.CENTER);
         }
 
-        // 적장 HP
+        // 대장 HP
         for (int i = 0; i < enemies.size(); i++) {
             Enemy e = enemies.get(i);
             if (!e.boss || e.dead) continue;
-            float w = Math.min(520, vw * 0.5f), x0 = vw / 2 - w / 2;
-            fill.setColor(0x55000000);
-            c.drawRect(x0, 128, x0 + w, 142, fill);
-            fill.setColor(0xFF8A1C1C);
-            c.drawRect(x0, 128, x0 + w * Math.max(0, e.hp) / e.maxHp, 142, fill);
-            text.setTextSize(18);
-            text.setColor(C_TEXT);
-            c.drawText("적장", vw / 2, 164, text);
+            float w = 520, x0 = vw / 2 - w / 2;
+            drawBar(c, x0, 126, w, 16, Math.max(0, e.hp) / e.maxHp, C_SCARF);
+            drawOutlined(c, "대장", vw / 2, 168, 20, C_SCARF);
         }
 
-        // 배너
+        // 배너: 흰 띠 + 위아래 검은 선
         if (bannerT > 0) {
-            float a = clamp01(bannerT * 3);
-            fill.setColor(Color.argb((int) (a * 150), 0, 0, 0));
-            c.drawRect(0, 250, vw, 330, fill);
-            text.setColor(Color.argb((int) (a * 255), 255, 255, 255));
-            text.setTextSize(44);
-            c.drawText(banner, vw / 2, 306, text);
-            text.setColor(C_TEXT);
+            float k = clamp01((2.2f - bannerT) * 8); // 옆에서 슥 들어오는 느낌
+            float bx = (1 - k) * vw;
+            fill.setColor(0xFFFFFFFF);
+            c.drawRect(bx, 255, bx + vw, 325, fill);
+            line.setColor(0xFF000000);
+            line.setStrokeWidth(4);
+            c.drawLine(bx, 255, bx + vw, 255, line);
+            c.drawLine(bx, 325, bx + vw, 325, line);
+            text.setTextAlign(Paint.Align.CENTER);
+            drawOutlined(c, banner, bx + vw / 2, 304, 40, C_TEXT);
         }
     }
 
     private void drawControls(Canvas c) {
-        drawBtn(c, bL, "◀", inL, 34);
-        drawBtn(c, bR, "▶", inR, 34);
+        drawBtn(c, bL, "◀", inL, 32);
+        drawBtn(c, bR, "▶", inR, 32);
         drawBtn(c, bAtk, "베기", inAtk, 30);
         drawBtn(c, bJump, "점프", inJump, 22);
         drawBtn(c, bDash, "대시", inDash, 20);
-        // 필살 버튼 (게이지 표시)
-        fill.setColor(inSp ? 0x66000000 : 0x33000000);
+        boolean full = sp >= 100;
+        fill.setColor(inSp ? 0xFFDDDDDD : full ? C_STAR : 0xCCFFFFFF);
         c.drawCircle(bSp[0], bSp[1], bSp[2], fill);
-        line.setColor(sp >= 100 ? 0xFFF2B33E : 0x55FFFFFF);
-        line.setStrokeWidth(6);
-        c.drawArc(bSp[0] - bSp[2], bSp[1] - bSp[2], bSp[0] + bSp[2], bSp[1] + bSp[2], -90, 360 * sp / 100f, false, line);
-        text.setColor(sp >= 100 ? 0xFFFFFFFF : 0x99FFFFFF);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(3);
+        c.drawCircle(bSp[0], bSp[1], bSp[2], line);
+        if (!full) {
+            line.setColor(0xFFE0A000);
+            line.setStrokeWidth(6);
+            c.drawArc(bSp[0] - bSp[2] + 6, bSp[1] - bSp[2] + 6, bSp[0] + bSp[2] - 6, bSp[1] + bSp[2] - 6, -90, 360 * sp / 100f, false, line);
+        }
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setStyle(Paint.Style.FILL);
+        text.setColor(full ? 0xFF000000 : 0xFF888888);
         text.setTextSize(20);
         c.drawText("필살", bSp[0], bSp[1] + 7, text);
-        text.setColor(C_TEXT);
     }
 
     private void drawBtn(Canvas c, float[] b, String label, boolean on, float ts) {
-        fill.setColor(on ? 0x66000000 : 0x33000000);
+        fill.setColor(on ? 0xFFDDDDDD : 0xCCFFFFFF);
         c.drawCircle(b[0], b[1], b[2], fill);
-        text.setColor(on ? 0xFFFFFFFF : 0xCCFFFFFF);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(3);
+        c.drawCircle(b[0], b[1], b[2], line);
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setStyle(Paint.Style.FILL);
+        text.setColor(0xFF000000);
         text.setTextSize(ts);
         c.drawText(label, b[0], b[1] + ts * 0.35f, text);
     }
 
     private void drawTitle(Canvas c) {
         text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(C_TEXT);
-        text.setTextSize(110);
-        c.drawText("혼자서 300", vw / 2 + 80, 230, text);
-        text.setTextSize(28);
-        c.drawText("몰려오는 적을 한 놈도 남김없이 베어라", vw / 2 + 80, 285, text);
-        if (((int) (time * 2) & 1) == 0) {
-            text.setTextSize(30);
-            c.drawText("화면을 터치해서 시작", vw / 2 + 80, 420, text);
-        }
-        if (best > 0) {
-            text.setTextSize(20);
-            c.drawText("최고 기록 : STAGE " + best + " 클리어", vw / 2 + 80, 465, text);
-        }
+        float bob = (float) Math.sin(time * 4) * 4;
+        drawOutlined(c, "혼자서 300", vw / 2, 190 + bob, 112, C_TEXT);
+        drawOutlined(c, "~ 몰려오는 녀석들 전부 혼내주기 ~", vw / 2, 245, 28, C_SCARF);
+        if (((int) (time * 2) & 1) == 0) drawOutlined(c, "화면을 터치하면 시작!", vw / 2, 330, 30, C_TEXT);
+        if (best > 0) drawOutlined(c, "최고 기록 : " + best + "면 클리어", vw / 2, 370, 20, C_TEXT);
     }
 
     private void drawResult(Canvas c) {
-        fill.setColor(0x99000000);
-        c.drawRect(0, 0, vw, VH, fill);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setColor(0xFFFFFFFF);
         String t1, t2, t3;
         if (state == ST_CLEAR) {
-            t1 = "STAGE CLEAR";
-            t2 = "처치 " + killed + "명  ·  최대 " + maxCombo + " HIT";
-            t3 = "터치해서 다음 스테이지 (체력 +40)";
+            t1 = (stage + 1) + "면 클리어!";
+            t2 = killed + "명 해치움  ·  최대 " + maxCombo + " 콤보";
+            t3 = "다음 면은 더 많이 온다~ (체력 +40)";
         } else if (state == ST_OVER) {
-            t1 = "패배...";
-            t2 = "STAGE " + (stage + 1) + "  ·  " + killed + " / " + total + "명 처치";
-            t3 = "터치해서 처음부터 재도전";
+            t1 = "으윽… 당했다";
+            t2 = (stage + 1) + "면에서 " + killed + " / " + total + "명 해치움";
+            t3 = "한 번 더?  (터치)";
         } else {
-            t1 = "천하무적!";
-            t2 = "모든 적을 베었다  ·  최대 " + maxCombo + " HIT";
-            t3 = "터치해서 타이틀로";
+            t1 = "300명 전부 해치웠다!!";
+            t2 = "너 좀 치는데?  ·  최대 " + maxCombo + " 콤보";
+            t3 = "타이틀로  (터치)";
         }
-        text.setTextSize(84);
-        c.drawText(t1, vw / 2, 290, text);
-        text.setTextSize(30);
-        c.drawText(t2, vw / 2, 360, text);
-        if (stateT > 0.7f && ((int) (time * 2) & 1) == 0) {
-            text.setTextSize(26);
-            c.drawText(t3, vw / 2, 450, text);
+        // 플래시식 대화상자
+        float w = 760, h = 300, x0 = vw / 2 - w / 2, y0 = 190;
+        fill.setColor(0x55000000);
+        c.drawRect(x0 + 10, y0 + 10, x0 + w + 10, y0 + h + 10, fill);
+        fill.setColor(0xFFFFFFFF);
+        c.drawRect(x0, y0, x0 + w, y0 + h, fill);
+        line.setColor(0xFF000000);
+        line.setStrokeWidth(4);
+        c.drawRect(x0, y0, x0 + w, y0 + h, line);
+        text.setTextAlign(Paint.Align.CENTER);
+        drawOutlined(c, t1, vw / 2, y0 + 95, 64, state == ST_OVER ? C_SCARF : C_TEXT);
+        drawOutlined(c, t2, vw / 2, y0 + 160, 26, C_TEXT);
+        if (stateT > 0.7f) {
+            float bw = 420;
+            fill.setColor(((int) (time * 2) & 1) == 0 ? C_STAR : 0xFFFFFFFF);
+            c.drawRect(vw / 2 - bw / 2, y0 + 200, vw / 2 + bw / 2, y0 + 260, fill);
+            c.drawRect(vw / 2 - bw / 2, y0 + 200, vw / 2 + bw / 2, y0 + 260, line);
+            drawOutlined(c, t3, vw / 2, y0 + 240, 24, C_TEXT);
         }
-        text.setColor(C_TEXT);
     }
 }
