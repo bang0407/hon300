@@ -73,8 +73,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     private final Random rnd = new Random();
     private final SharedPreferences prefs;
 
-    private float sc = 1f, ox, oy;
-    private final float vw = 1280f;
+    private float sc = 1f, ox, oy, vw = 1280f, viewW = 853f;
+    static final float Z = 1.5f, GSCR = 480f; // 월드 확대율, 화면상 지면 높이
     private float time;
 
     // ===== 게임 상태 =====
@@ -175,9 +175,10 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     @Override
     public void surfaceChanged(SurfaceHolder h, int f, int w, int hgt) {
         synchronized (lock) {
-            sc = Math.min(w / vw, hgt / VH);
-            ox = (w - vw * sc) / 2f;
-            oy = (hgt - VH * sc) / 2f;
+            sc = hgt / VH;
+            vw = w / sc;
+            viewW = vw / Z;
+            ox = oy = 0;
             layoutButtons();
             buildBackground();
         }
@@ -220,12 +221,12 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
 
     // ================= 입력 =================
     private void layoutButtons() {
-        set(bL, 110, 615, 62);
-        set(bR, 262, 615, 62);
-        set(bAtk, vw - 125, 600, 80);
-        set(bJump, vw - 275, 645, 54);
-        set(bDash, vw - 115, 445, 50);
-        set(bSp, vw - 262, 505, 50);
+        set(bL, 105, 605, 68);
+        set(bR, 265, 605, 68);
+        set(bAtk, vw - 120, 600, 82);
+        set(bJump, vw - 270, 640, 55);
+        set(bDash, vw - 270, 530, 44);
+        set(bSp, vw - 400, 615, 50);
     }
 
     private static void set(float[] b, float x, float y, float r) { b[0] = x; b[1] = y; b[2] = r; }
@@ -248,7 +249,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     if (i == upIdx) continue;
                     float x = (e.getX(i) - ox) / sc, y = (e.getY(i) - oy) / sc;
                     if (x < vw * 0.45f) {
-                        if (y > 420) {
+                        if (y > GSCR - 20) {
                             if (x < (bL[0] + bR[0]) * 0.5f) l = true; else r = true;
                         }
                     } else {
@@ -286,7 +287,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         pst = P_IDLE;
         prot = 0;
         inv = 1f;
-        camX = px - vw / 2;
+        camX = px - viewW / 2;
         combo = 0;
         if (fresh) { hp = 100; sp = 0; maxCombo = 0; }
         else hp = Math.min(100, hp + 40);
@@ -336,9 +337,9 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         shake *= (float) Math.exp(-rdt * 12);
 
         // 카메라
-        float target = px - vw * 0.5f + pdir * 70;
+        float target = px - viewW * 0.5f + pdir * 60;
         camX += (target - camX) * Math.min(1f, rdt * 6);
-        float maxCam = Math.max(0, WORLD - vw);
+        float maxCam = Math.max(0, WORLD - viewW);
         if (camX < 0) camX = 0;
         if (camX > maxCam) camX = maxCam;
 
@@ -404,7 +405,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     prot = 0;
                     atkId++;
                     hitCircle(px, py - 60, 380, 30, 750, -800, true);
-                    addParticle(2, px, py - 60, 0, 0, 0.5f, 14, 0xFF000000, 0);
+                    addParticle(2, px, py - 60, 0, 0, 0.5f, 10, 0xFF000000, 360);
                     addParticle(2, px, py - 60, 0, 0, 0.35f, 20, C_SCARF, 0);
                     flashT = 0.2f;
                     shake = 22;
@@ -546,7 +547,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         e.type = type;
         e.color = E_COLOR[type];
         float side = rnd.nextBoolean() ? -1 : 1;
-        e.x = side < 0 ? camX - 60 - rnd.nextFloat() * 140 : camX + vw + 60 + rnd.nextFloat() * 140;
+        e.x = side < 0 ? camX - 60 - rnd.nextFloat() * 140 : camX + viewW + 60 + rnd.nextFloat() * 140;
         if (e.x < -150) e.x = -150;
         if (e.x > WORLD + 150) e.x = WORLD + 150;
         e.y = GY;
@@ -900,7 +901,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     private void addSlash(float x, float y, float r, float a0, float sweep, float th, float life, int col) {
         int i = slNext;
         slNext = (slNext + 1) % SMAX;
-        slX[i] = x; slY[i] = y; slR[i] = r; slA0[i] = a0; slSw[i] = sweep; slTh[i] = th;
+        slX[i] = x; slY[i] = y; slR[i] = r * 0.85f; slA0[i] = a0; slSw[i] = sweep; slTh[i] = th * 0.55f;
         slLife[i] = life; slMax[i] = life; slCol[i] = col;
     }
 
@@ -947,20 +948,21 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
         c.translate(ox, oy);
         c.scale(sc, sc);
         c.clipRect(0, 0, vw, VH);
-        float cam = state == ST_TITLE ? WORLD / 2 - vw / 2 : camX;
+        float cam = state == ST_TITLE ? WORLD / 2 - viewW / 2 : camX;
 
         // 배경
         c.drawColor(C_SKY);
-        drawLayer(c, farPath, C_FAR, cam * 0.2f);
-        drawLayer(c, midPath, C_MID, cam * 0.45f);
-
         float shx = (rnd.nextFloat() - 0.5f) * shake, shy = (rnd.nextFloat() - 0.5f) * shake;
         c.save();
-        c.translate(-cam + shx, shy);
+        c.translate(shx, GSCR - GY * Z + shy);
+        c.scale(Z, Z);
+        drawLayer(c, farPath, C_FAR, cam * 0.2f);
+        drawLayer(c, midPath, C_MID, cam * 0.45f);
+        c.translate(-cam, 0);
 
         // 지면: 흰 바닥 + 검은 선 하나
         fill.setColor(C_GROUND);
-        c.drawRect(cam - 60, GY, cam + vw + 60, VH + 30, fill);
+        c.drawRect(cam - 60, GY, cam + vw + 60, GY + 400, fill);
         line.setColor(C_GTOP);
         line.setStrokeWidth(3);
         c.drawLine(cam - 60, GY, cam + vw + 60, GY, line);
@@ -1004,15 +1006,15 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             if (!blink) drawStick(c, px, py, 1f, pdir, pose, C_PLAYER, r, 1, true, 1, pst == P_DEAD);
         } else {
             setPose(tmpPose, 0.12f, -0.35f, 0.9f, 0.5f + (float) Math.sin(time * 3) * 0.04f, 1.0f, -0.3f, -0.25f, 0.4f, -0.35f, 0.9f);
-            float tx = WORLD / 2 - vw * 0.28f;
-            drawStick(c, tx, GY, 1.4f, 1, tmpPose, C_PLAYER, 0, 1, true, 1, false);
+            float tx = WORLD / 2 - viewW * 0.32f;
+            drawStick(c, tx, GY, 1.2f, 1, tmpPose, C_PLAYER, 0, 1, true, 1, false);
             // 타이틀 장식용 적 무리
             for (int i = 0; i < 7; i++) {
                 setPose(tmpPose, 0.08f, -0.3f, 0.9f, 0.4f, 1.1f, -0.3f, -0.2f, 0.35f, -0.3f, 0.9f);
                 tmpPose[0] += (float) Math.sin(time * 3 + i) * 0.05f;
-                drawStick(c, WORLD / 2 + vw * 0.08f + i * 62, GY, i == 6 ? 1.6f : 1f, -1, tmpPose, E_COLOR[i % 4], 0, i % 3 == 0 ? 2 : 0, false, 1, false);
+                drawStick(c, WORLD / 2 + viewW * 0.02f + i * 52, GY, i == 6 ? 1.6f : 1f, -1, tmpPose, E_COLOR[i % 4], 0, i % 3 == 0 ? 2 : 0, false, 1, false);
             }
-            drawBubble(c, "덤벼라!", tx + 10, GY - 190);
+            drawBubble(c, "덤벼라!", tx + 10, GY - 160);
         }
 
         // 돌
@@ -1028,7 +1030,11 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
 
         // 화면 효과
         if (flashT > 0) { fill.setColor(Color.argb((int) (Math.min(1, flashT * 4) * 130), 255, 225, 74)); c.drawRect(0, 0, vw, VH, fill); }
-        if (redT > 0) { fill.setColor(Color.argb((int) (Math.min(1, redT * 4) * 80), 230, 20, 20)); c.drawRect(0, 0, vw, VH, fill); }
+        if (redT > 0) {
+            line.setColor(Color.argb((int) (Math.min(1, redT * 4) * 200), 230, 20, 20));
+            line.setStrokeWidth(28);
+            c.drawRect(0, 0, vw, VH, line);
+        }
 
         if (state == ST_TITLE) drawTitle(c);
         else {
@@ -1188,8 +1194,8 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
             float k = Math.min(1f, age / (slMax[i] * 0.3f));
             float alpha = clamp01(slLife[i] / slMax[i] * 1.4f);
             float sw = slSw[i] * k;
-            for (int layer = 0; layer < 2; layer++) {
-                float th = slTh[i] * (layer == 0 ? 1f : 0.6f);
+            for (int layer = 0; layer < 1; layer++) {
+                float th = slTh[i];
                 float rOut = slR[i] - (layer == 0 ? 0 : 3);
                 path.reset();
                 for (int j = 0; j <= N; j++) {
@@ -1250,7 +1256,7 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
                     line.setColor(ptColor[i]);
                     line.setAlpha(a);
                     line.setStrokeWidth(ptSize[i] * f + 1);
-                    c.drawCircle(ptX[i], ptY[i], 20 + (1 - f) * 260, line);
+                    c.drawCircle(ptX[i], ptY[i], 10 + (1 - f) * (ptVal[i] > 0 ? ptVal[i] : 70), line);
                     break;
                 case 4: // 노란 별 타격
                     drawStar(c, ptX[i], ptY[i], ptSize[i] * (0.6f + f * 0.6f), ptVal[i]);
@@ -1362,10 +1368,10 @@ public class GameView extends SurfaceView implements Runnable, SurfaceHolder.Cal
     private void drawTitle(Canvas c) {
         text.setTextAlign(Paint.Align.CENTER);
         float bob = (float) Math.sin(time * 4) * 4;
-        drawOutlined(c, "혼자서 300", vw / 2, 190 + bob, 112, C_TEXT);
-        drawOutlined(c, "~ 몰려오는 녀석들 전부 혼내주기 ~", vw / 2, 245, 28, C_SCARF);
-        if (((int) (time * 2) & 1) == 0) drawOutlined(c, "화면을 터치하면 시작!", vw / 2, 330, 30, C_TEXT);
-        if (best > 0) drawOutlined(c, "최고 기록 : " + best + "면 클리어", vw / 2, 370, 20, C_TEXT);
+        drawOutlined(c, "혼자서 300", vw / 2, 135 + bob, 100, C_TEXT);
+        drawOutlined(c, "~ 몰려오는 녀석들 전부 혼내주기 ~", vw / 2, 185, 26, C_SCARF);
+        if (((int) (time * 2) & 1) == 0) drawOutlined(c, "화면을 터치하면 시작!", vw / 2, 620, 30, C_TEXT);
+        if (best > 0) drawOutlined(c, "최고 기록 : " + best + "면 클리어", vw / 2, 660, 20, C_TEXT);
     }
 
     private void drawResult(Canvas c) {
