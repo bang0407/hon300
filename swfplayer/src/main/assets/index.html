@@ -20,10 +20,15 @@ button:active{background:#444}
 .knob{position:fixed;width:150px;height:150px;margin:-75px 0 0 -75px;border:3px solid rgba(255,255,255,.35);border-radius:50%;pointer-events:none;display:none;z-index:6}
 .knob i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(255,255,255,.35)}
 #hint{position:fixed;left:24px;bottom:22px;color:rgba(255,255,255,.35);font-size:13px;pointer-events:none;z-index:6;display:none}
-#btns{position:fixed;right:10px;bottom:10px;display:none;grid-template-columns:repeat(2,64px);gap:8px;z-index:7}
+#btns{display:none}
+#btns div{position:fixed;z-index:7;transform:translate(-50%,-50%)}
+#btns div.edit{outline:3px dashed #ff0;outline-offset:3px}
+#fire.edit{outline:3px dashed #ff0;outline-offset:3px}
+#editBar{position:fixed;left:50%;top:10px;transform:translateX(-50%);display:none;gap:8px;z-index:30;background:rgba(0,0,0,.8);padding:8px;border-radius:12px;align-items:center;flex-wrap:wrap;justify-content:center}
+#editBar span{color:#ff0;font-size:14px;padding:0 6px}
 #btns div,#fire,#menuBtn{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.3);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;touch-action:none}
 #btns div.on,#fire.on{background:rgba(255,80,80,.45)}
-#fire{position:fixed;right:160px;bottom:16px;width:92px;height:92px;display:none;z-index:7;background:rgba(200,30,30,.35)}
+#fire{position:fixed;display:none;z-index:7;background:rgba(200,30,30,.35);transform:translate(-50%,-50%)}
 #menuBtn{position:fixed;left:10px;top:10px;width:46px;height:46px;font-size:20px;z-index:8;display:none}
 #cur{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #f44;border-radius:50%;pointer-events:none;z-index:6;display:none}
 #cur::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#f44;border-radius:50%}
@@ -58,12 +63,14 @@ button:active{background:#444}
 <div id="hint">왼쪽 드래그 이동 · 오른쪽 터치 조준/클릭</div>
 <div id="btns"></div>
 <div id="fire">클릭</div>
+<div id="editBar"><span>버튼을 끌어서 옮겨</span><button id="eSmall">작게</button><button id="eBig">크게</button><button id="eReset">기본 위치</button><button id="eDone">완료</button></div>
 <div id="menuBtn">≡</div>
 
 <div id="menu">
   <div class="t">메뉴</div>
   <button id="resume">계속하기</button>
   <button id="modeBtn"></button>
+  <button id="editBtn">버튼 위치·크기 편집</button>
   <button id="hideBtn">키 버튼 숨기기/보이기</button>
   <button id="keyBtn2">키 설정</button>
   <button id="logBtn">로그 보기 (문제 생기면 스샷)</button>
@@ -244,28 +251,80 @@ function ovUp(e) {
 ov.addEventListener("pointerup", ovUp);
 ov.addEventListener("pointercancel", ovUp);
 
-// 키 버튼
+// 키 버튼 (위치·크기 저장: 화면 비율 %)
+let layout = { size: 64, pos: {} }, editing = false;
+try { Object.assign(layout, JSON.parse(localStorage.getItem("swflayout") || "{}")); } catch (e) {}
+const saveLayout = () => { try { localStorage.setItem("swflayout", JSON.stringify(layout)); } catch (e) {} };
+function defaultPos(i, n) {
+  // 오른쪽 아래 2열
+  const s = layout.size, gap = 10, col = i % 2, row = Math.floor(i / 2), rows = Math.ceil(n / 2);
+  const x = innerWidth - 12 - s / 2 - (1 - col) * (s + gap);
+  const y = innerHeight - 12 - s / 2 - (rows - 1 - row) * (s + gap);
+  return [x / innerWidth * 100, y / innerHeight * 100];
+}
+function place(el, id, def) {
+  const p = layout.pos[id] || def;
+  el.style.left = p[0] + "%"; el.style.top = p[1] + "%";
+  el.style.width = el.style.height = (id === "__fire" ? layout.size * 1.4 : layout.size) + "px";
+  el.style.fontSize = Math.round(layout.size * (id === "__fire" ? 0.26 : 0.23)) + "px";
+}
+function makeDraggable(el, id) {
+  let dragId = null;
+  el.addEventListener("pointerdown", e => {
+    if (!editing) return;
+    e.preventDefault(); e.stopPropagation();
+    el.setPointerCapture(e.pointerId); dragId = e.pointerId;
+  }, true);
+  el.addEventListener("pointermove", e => {
+    if (!editing || e.pointerId !== dragId) return;
+    const x = Math.max(3, Math.min(97, e.clientX / innerWidth * 100)), y = Math.max(4, Math.min(96, e.clientY / innerHeight * 100));
+    layout.pos[id] = [x, y];
+    el.style.left = x + "%"; el.style.top = y + "%";
+  });
+  el.addEventListener("pointerup", e => { if (e.pointerId === dragId) { dragId = null; saveLayout(); } });
+}
 function buildButtons() {
   const box = $("btns");
   box.innerHTML = "";
   const list = cfg.btns.split(",").map(s => s.trim()).filter(Boolean).slice(0, 10);
-  for (const k of list) {
+  list.forEach((k, i) => {
     const d = document.createElement("div");
     d.textContent = k.length > 6 ? k.slice(0, 6) : k;
+    const id = "k:" + k;
+    place(d, id, defaultPos(i, list.length));
+    makeDraggable(d, id);
     const press = on => {
       d.classList.toggle("on", on);
       if (k.toUpperCase() === "LMB" || k.toUpperCase() === "RMB") mouse(on ? "pointerdown" : "pointerup", k.toUpperCase() === "RMB" ? 2 : 0);
       else key(k, on);
     };
-    d.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); d.setPointerCapture(e.pointerId); press(true); if (player) player.focus({ preventScroll: true }); });
-    d.addEventListener("pointerup", e => { e.stopPropagation(); press(false); });
-    d.addEventListener("pointercancel", () => press(false));
+    d.addEventListener("pointerdown", e => { if (editing) return; e.preventDefault(); e.stopPropagation(); d.setPointerCapture(e.pointerId); press(true); if (player) player.focus({ preventScroll: true }); });
+    d.addEventListener("pointerup", e => { if (editing) return; e.stopPropagation(); press(false); });
+    d.addEventListener("pointercancel", () => { if (!editing) press(false); });
+    if (editing) d.classList.add("edit");
     box.appendChild(d);
-  }
+  });
+  place($("fire"), "__fire", [100 - (layout.size * 3.6) / innerWidth * 100, 100 - (layout.size * 1.1) / innerHeight * 100]);
 }
+function setEditing(on) {
+  editing = on;
+  $("editBar").style.display = on ? "flex" : "none";
+  $("ov").style.pointerEvents = on ? "none" : "auto";
+  $("btns").style.visibility = "visible";
+  for (const d of $("btns").children) d.classList.toggle("edit", on);
+  $("fire").classList.toggle("edit", on);
+  if (on) { releaseKeys(); $("fire").style.display = "flex"; } else applyMode();
+}
+$("editBtn").onclick = () => { $("menu").style.display = "none"; setEditing(true); };
+$("eDone").onclick = () => { setEditing(false); saveLayout(); msg("버튼 위치 저장했어"); };
+$("eSmall").onclick = () => { layout.size = Math.max(44, layout.size - 8); saveLayout(); buildButtons(); };
+$("eBig").onclick = () => { layout.size = Math.min(120, layout.size + 8); saveLayout(); buildButtons(); };
+$("eReset").onclick = () => { layout = { size: 64, pos: {} }; saveLayout(); buildButtons(); };
+addEventListener("resize", () => { if (player) buildButtons(); });
 const fire = $("fire");
-fire.addEventListener("pointerdown", e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add("on"); mouse("pointerdown", 0); });
-fire.addEventListener("pointerup", () => { fire.classList.remove("on"); mouse("pointerup", 0); });
+makeDraggable(fire, "__fire");
+fire.addEventListener("pointerdown", e => { if (editing) return; e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add("on"); mouse("pointerdown", 0); });
+fire.addEventListener("pointerup", () => { if (editing) return; fire.classList.remove("on"); mouse("pointerup", 0); });
 fire.addEventListener("pointercancel", () => { fire.classList.remove("on"); mouse("pointerup", 0); });
 
 function applyMode() {
@@ -280,7 +339,7 @@ function show(playing) {
   $("home").style.display = playing ? "none" : "flex";
   for (const id of ["stage", "ov", "menuBtn", "hint"]) $(id).style.display = playing ? "block" : "none";
   $("menuBtn").style.display = playing ? "flex" : "none";
-  $("btns").style.display = playing ? "grid" : "none";
+  $("btns").style.display = playing ? "block" : "none";
   applyMode();
   if (playing) setTimeout(() => $("hint").style.display = "none", 4000);
 }
@@ -401,6 +460,7 @@ $("kSave").onclick = () => {
 // 안드로이드 뒤로가기: true 를 돌려주면 앱 종료
 window.onMissing = name => msg("게임이 '" + name + "' 파일을 찾는데 없어. ≡ → 파일 닫기 → 그 파일까지 같이 넣어서 다시 열어줘", 9000);
 window.onBack = () => {
+  if (editing) { setEditing(false); saveLayout(); return false; }
   if ($("logBox").style.display === "flex") { $("logBox").style.display = "none"; return false; }
   if ($("keys").style.display === "flex") { $("keys").style.display = "none"; return false; }
   if ($("menu").style.display === "flex") { $("menu").style.display = "none"; return false; }
