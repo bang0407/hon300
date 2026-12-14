@@ -21,7 +21,7 @@ button:active{background:#444}
 .knob i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(255,255,255,.35)}
 #hint{position:fixed;left:24px;bottom:22px;color:rgba(255,255,255,.35);font-size:13px;pointer-events:none;z-index:6;display:none}
 #btns{position:fixed;right:10px;bottom:10px;display:none;grid-template-columns:repeat(2,64px);gap:8px;z-index:7}
-#btns div,#fire,#menuBtn{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.4);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;touch-action:none}
+#btns div,#fire,#menuBtn{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.08);border:2px solid rgba(255,255,255,.3);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;touch-action:none}
 #btns div.on,#fire.on{background:rgba(255,80,80,.45)}
 #fire{position:fixed;right:160px;bottom:16px;width:92px;height:92px;display:none;z-index:7;background:rgba(200,30,30,.35)}
 #menuBtn{position:fixed;left:10px;top:10px;width:46px;height:46px;font-size:20px;z-index:8;display:none}
@@ -40,14 +40,15 @@ button:active{background:#444}
 <body>
 <div id="home">
   <h1>SWF 플레이어</h1>
-  <p>Madness Interactive 같은 플래시 게임(.swf)을 터치로 플레이. 파일은 폰 안에서만 열리고 어디로도 보내지 않아.</p>
+  <p>플래시 게임(.swf)을 터치로 플레이. 게임이 따로 불러오는 파일(예: Madness Interactive의 mrsound.swf)이 있으면 같이 골라줘. 파일은 폰 안에서만 쓰여.</p>
   <div class="row">
-    <button class="big" id="pick">SWF 파일 열기</button>
+    <button class="big" id="pick">SWF 파일 열기 (여러 개 선택 가능)</button>
     <button id="reopen" style="display:none">마지막 파일 다시 열기</button>
   </div>
   <div class="row"><button id="keyBtn1">키 설정</button></div>
   <p id="status"></p>
-  <input type="file" id="file" accept=".swf,application/x-shockwave-flash,*/*" style="display:none">
+  <div class="row" id="choose"></div>
+  <input type="file" id="file" multiple accept=".swf,application/x-shockwave-flash,*/*" style="display:none">
 </div>
 
 <div id="stage"></div>
@@ -63,6 +64,7 @@ button:active{background:#444}
   <div class="t">메뉴</div>
   <button id="resume">계속하기</button>
   <button id="modeBtn"></button>
+  <button id="hideBtn">키 버튼 숨기기/보이기</button>
   <button id="keyBtn2">키 설정</button>
   <button id="quit">파일 닫기</button>
 </div>
@@ -84,13 +86,34 @@ window.RufflePlayer = window.RufflePlayer || {};
 window.RufflePlayer.config = {
   publicPath: "ruffle/", autoplay: "on", unmuteOverlay: "hidden", splashScreen: false,
   contextMenu: "off", letterbox: "on", openUrlMode: "deny",
-  allowNetworking: "none", warnOnUnsupportedContent: false, showSwfDownload: false, polyfills: false
+  allowNetworking: "internal", warnOnUnsupportedContent: false, showSwfDownload: false, polyfills: false
 };
 // 가짜 포인터 ID로 setPointerCapture 가 에러 나지 않게
 {
   const sp = Element.prototype.setPointerCapture, rp = Element.prototype.releasePointerCapture;
   Element.prototype.setPointerCapture = function (id) { try { return sp.call(this, id); } catch (e) {} };
   Element.prototype.releasePointerCapture = function (id) { try { return rp.call(this, id); } catch (e) {} };
+}
+</script>
+<script>
+// 가상 폴더 (vfs/): 게임이 옆 파일(예: mrsound.swf)을 불러오면 사용자가 고른 파일로 응답
+window.VFS = new Map();
+{
+  const realFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    try {
+      const u = new URL(typeof input === "string" ? input : (input && input.url) || String(input), location.href);
+      const i = u.pathname.indexOf("/vfs/");
+      if (u.origin === location.origin && i >= 0) {
+        const name = decodeURIComponent(u.pathname.slice(i + 5)).split("/").pop().toLowerCase();
+        const buf = window.VFS.get(name);
+        if (buf) return Promise.resolve(new Response(buf.slice(0), { status: 200, headers: { "Content-Type": "application/x-shockwave-flash" } }));
+        console.warn("vfs: 없는 파일 요청", name);
+        return Promise.resolve(new Response("", { status: 404 }));
+      }
+    } catch (e) {}
+    return realFetch(input, init);
+  };
 }
 </script>
 <script src="ruffle/ruffle.js"></script>
@@ -150,7 +173,7 @@ function mouse(type, button) {
 
 // ---------- 터치 오버레이 ----------
 const ov = $("ov"), knob = $("knob"), kInner = knob.firstElementChild;
-let stickId = null, sx = 0, sy = 0, aimId = null, lastX = 0, lastY = 0;
+let stickId = null, sx = 0, sy = 0, aimId = null, lastX = 0, lastY = 0, stickT = 0, stickX0 = 0, stickY0 = 0, stickMoved = false;
 const R = 70;
 function stickUpdate(x, y) {
   let dx = x - sx, dy = y - sy;
@@ -166,8 +189,8 @@ ov.addEventListener("pointerdown", e => {
   ov.setPointerCapture(e.pointerId);
   if (e.clientX < innerWidth * 0.38 && stickId === null) {
     stickId = e.pointerId; sx = e.clientX; sy = e.clientY;
+    stickT = performance.now(); stickX0 = sx; stickY0 = sy; stickMoved = false;
     knob.style.left = sx + "px"; knob.style.top = sy + "px"; knob.style.display = "block";
-    stickUpdate(e.clientX, e.clientY);
   } else if (aimId === null) {
     aimId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
     if (mode === "tap") { mx = e.clientX; my = e.clientY; mouse("pointermove"); mouse("pointerdown", 0); }
@@ -175,7 +198,10 @@ ov.addEventListener("pointerdown", e => {
   if (player) player.focus({ preventScroll: true });
 });
 ov.addEventListener("pointermove", e => {
-  if (e.pointerId === stickId) stickUpdate(e.clientX, e.clientY);
+  if (e.pointerId === stickId) {
+    if (Math.hypot(e.clientX - stickX0, e.clientY - stickY0) > 14) stickMoved = true;
+    if (stickMoved) stickUpdate(e.clientX, e.clientY);
+  }
   else if (e.pointerId === aimId) {
     if (mode === "tap") { mx = e.clientX; my = e.clientY; }
     else { mx = Math.max(0, Math.min(innerWidth, mx + (e.clientX - lastX) * 1.6)); my = Math.max(0, Math.min(innerHeight, my + (e.clientY - lastY) * 1.6)); }
@@ -184,7 +210,15 @@ ov.addEventListener("pointermove", e => {
   }
 });
 function ovUp(e) {
-  if (e.pointerId === stickId) { stickId = null; knob.style.display = "none"; key(cfg.left, false); key(cfg.right, false); key(cfg.up, false); key(cfg.down, false); }
+  if (e.pointerId === stickId) {
+    stickId = null; knob.style.display = "none"; key(cfg.left, false); key(cfg.right, false); key(cfg.up, false); key(cfg.down, false);
+    // 왼쪽에서 짧게 톡 = 그 자리 클릭 (메뉴 누르기용)
+    if (!stickMoved && performance.now() - stickT < 300) {
+      const ox = mx, oy = my;
+      mx = stickX0; my = stickY0; mouse("pointermove"); mouse("pointerdown", 0);
+      setTimeout(() => { mouse("pointerup", 0); if (mode === "pad") { mx = ox; my = oy; mouse("pointermove"); } }, 60);
+    }
+  }
   else if (e.pointerId === aimId) { aimId = null; if (mode === "tap") mouse("pointerup", 0); }
 }
 ov.addEventListener("pointerup", ovUp);
@@ -231,19 +265,22 @@ function show(playing) {
   if (playing) setTimeout(() => $("hint").style.display = "none", 4000);
 }
 
-async function play(buf, name) {
+async function play(files, name) {
   if (!window.RufflePlayer || !window.RufflePlayer.newest) { $("status").textContent = "Ruffle 로딩 실패"; return; }
   close();
+  VFS.clear();
+  for (const f of files) VFS.set(f.name.toLowerCase(), f.buf);
   const ruffle = window.RufflePlayer.newest();
   player = ruffle.createPlayer();
   $("stage").appendChild(player);
   curName = name;
   show(true);
   buildButtons();
+  const url = "vfs/" + encodeURIComponent(name);
   try {
-    await player.ruffle().load({ data: new Uint8Array(buf) });
+    await player.ruffle().load({ url });
   } catch (e) {
-    try { await player.load({ data: new Uint8Array(buf) }); } catch (e2) { msg("실행 실패: " + (e2.message || e2), 4000); }
+    try { await player.load({ url }); } catch (e2) { msg("실행 실패: " + (e2.message || e2), 4000); }
   }
   canvas = null;
   setTimeout(() => { if (player) player.focus({ preventScroll: true }); }, 300);
@@ -270,36 +307,47 @@ function db() {
     } catch (e) { no(e); }
   });
 }
-async function saveLast(buf, name) {
-  try { const d = await db(); const t = d.transaction("f", "readwrite"); t.objectStore("f").put({ buf, name }, "last"); } catch (e) {}
+async function saveLast(files, name) {
+  try { const d = await db(); const t = d.transaction("f", "readwrite"); t.objectStore("f").put({ files, name }, "last2"); } catch (e) {}
 }
 async function loadLast() {
   try {
     const d = await db();
-    return await new Promise(ok => { const r = d.transaction("f").objectStore("f").get("last"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
+    return await new Promise(ok => { const r = d.transaction("f").objectStore("f").get("last2"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
   } catch (e) { return null; }
 }
 loadLast().then(v => { if (v) { const b = $("reopen"); b.style.display = "inline-block"; b.textContent = "다시 열기: " + v.name; } });
 
 $("pick").onclick = () => $("file").click();
+function start(files, name) { saveLast(files, name); $("choose").innerHTML = ""; play(files, name); }
 $("file").onchange = async e => {
-  const f = e.target.files[0];
-  if (!f) return;
-  $("status").textContent = "불러오는 중…";
-  const buf = await f.arrayBuffer();
-  const head = new TextDecoder().decode(new Uint8Array(buf, 0, 3));
-  if (!["FWS", "CWS", "ZWS"].includes(head)) { $("status").textContent = "SWF 파일이 아니야 (" + f.name + ")"; return; }
-  $("status").textContent = "";
-  saveLast(buf, f.name);
-  play(buf, f.name);
+  const list = [...e.target.files];
   e.target.value = "";
+  if (!list.length) return;
+  $("status").textContent = "불러오는 중…";
+  const files = [];
+  for (const f of list) files.push({ name: f.name, buf: await f.arrayBuffer() });
+  const swfs = files.filter(f => ["FWS", "CWS", "ZWS"].includes(new TextDecoder().decode(new Uint8Array(f.buf, 0, 3))));
+  if (!swfs.length) { $("status").textContent = "SWF 파일이 없어"; return; }
+  if (swfs.length === 1) { $("status").textContent = ""; start(files, swfs[0].name); return; }
+  $("status").textContent = "어떤 게 게임 본체야? (나머지는 같은 폴더 파일로 같이 들어가)";
+  const box = $("choose");
+  box.innerHTML = "";
+  for (const f of swfs) {
+    const b = document.createElement("button");
+    b.textContent = f.name + " (" + Math.round(f.buf.byteLength / 1024) + "KB)";
+    b.onclick = () => { $("status").textContent = ""; start(files, f.name); };
+    box.appendChild(b);
+  }
 };
-$("reopen").onclick = async () => { const v = await loadLast(); if (v) play(v.buf, v.name); };
+$("reopen").onclick = async () => { const v = await loadLast(); if (v) play(v.files, v.name); };
 
 // 메뉴
 $("menuBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); releaseKeys(); $("menu").style.display = "flex"; });
 $("resume").onclick = () => { $("menu").style.display = "none"; if (player) player.focus({ preventScroll: true }); };
 $("quit").onclick = close;
+let btnsHidden = false;
+$("hideBtn").onclick = () => { btnsHidden = !btnsHidden; $("btns").style.visibility = btnsHidden ? "hidden" : "visible"; $("menu").style.display = "none"; };
 $("modeBtn").onclick = () => { mode = mode === "tap" ? "pad" : "tap"; try { localStorage.setItem("swfmode", mode); } catch (e) {} applyMode(); };
 
 // 키 설정
