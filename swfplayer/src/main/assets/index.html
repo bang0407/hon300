@@ -147,7 +147,7 @@ window.VFS = new Map();
 <script>
 {
 const $ = id => document.getElementById(id);
-const DEF = { up: "w", left: "a", down: "s", right: "d", btns: "Space,e,q,Shift,r,f" };
+const DEF = { up: "w", left: "a", down: "s", right: "d", btns: "Shift,e,q,f,p" }; // Madness Interactive: 사용 Shift, 무기교체 E, 불릿타임 Q, 버리기 F, 일시정지 P
 let cfg = Object.assign({}, DEF), mode = "tap";
 try { Object.assign(cfg, JSON.parse(localStorage.getItem("swfcfg") || "{}")); mode = localStorage.getItem("swfmode") || "tap"; } catch (e) {}
 
@@ -187,6 +187,21 @@ function findCanvas() {
   canvas = r ? r.querySelector("canvas") : null;
   return canvas;
 }
+// 클릭 예약: 커서 이동 → (호버 인식 대기) → 누름 → 뗌
+let pressTimer = 0, pendingUp = false, pressed = false;
+function pressAt(x, y) {
+  clearTimeout(pressTimer);
+  mx = x; my = y; mouse("pointermove");
+  pressed = false; pendingUp = false;
+  pressTimer = setTimeout(() => {
+    mouse("pointermove"); mouse("pointerdown", 0); pressed = true;
+    if (pendingUp) pressTimer = setTimeout(() => { mouse("pointerup", 0); pressed = false; }, 90);
+  }, 70);
+}
+function releasePress() {
+  if (pressed) { mouse("pointerup", 0); pressed = false; }
+  else pendingUp = true; // 아직 안 눌렸으면 누른 뒤 바로 떼기
+}
 function mouse(type, button) {
   const c = findCanvas();
   if (!c) return;
@@ -220,13 +235,13 @@ ov.addEventListener("pointerdown", e => {
     knob.style.left = sx + "px"; knob.style.top = sy + "px"; knob.style.display = "block";
   } else if (aimId === null) {
     aimId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
-    if (mode === "tap") { mx = e.clientX; my = e.clientY; mouse("pointermove"); mouse("pointerdown", 0); }
+    if (mode === "tap") pressAt(e.clientX, e.clientY);
   }
   if (player) player.focus({ preventScroll: true });
 });
 ov.addEventListener("pointermove", e => {
   if (e.pointerId === stickId) {
-    if (Math.hypot(e.clientX - stickX0, e.clientY - stickY0) > 14) stickMoved = true;
+    if (Math.hypot(e.clientX - stickX0, e.clientY - stickY0) > 22) stickMoved = true;
     if (stickMoved) stickUpdate(e.clientX, e.clientY);
   }
   else if (e.pointerId === aimId) {
@@ -240,13 +255,12 @@ function ovUp(e) {
   if (e.pointerId === stickId) {
     stickId = null; knob.style.display = "none"; key(cfg.left, false); key(cfg.right, false); key(cfg.up, false); key(cfg.down, false);
     // 왼쪽에서 짧게 톡 = 그 자리 클릭 (메뉴 누르기용)
-    if (!stickMoved && performance.now() - stickT < 300) {
-      const ox = mx, oy = my;
-      mx = stickX0; my = stickY0; mouse("pointermove"); mouse("pointerdown", 0);
-      setTimeout(() => { mouse("pointerup", 0); if (mode === "pad") { mx = ox; my = oy; mouse("pointermove"); } }, 60);
+    if (!stickMoved && performance.now() - stickT < 450) {
+      pressAt(stickX0, stickY0);
+      releasePress();
     }
   }
-  else if (e.pointerId === aimId) { aimId = null; if (mode === "tap") mouse("pointerup", 0); }
+  else if (e.pointerId === aimId) { aimId = null; if (mode === "tap") releasePress(); }
 }
 ov.addEventListener("pointerup", ovUp);
 ov.addEventListener("pointercancel", ovUp);
