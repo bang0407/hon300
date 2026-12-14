@@ -320,23 +320,28 @@ loadLast().then(v => { if (v) { const b = $("reopen"); b.style.display = "inline
 
 $("pick").onclick = () => $("file").click();
 function start(files, name) { saveLast(files, name); $("choose").innerHTML = ""; play(files, name); }
+let picked = []; // 한 번에 하나씩 골라도 계속 쌓임
 $("file").onchange = async e => {
   const list = [...e.target.files];
   e.target.value = "";
   if (!list.length) return;
   $("status").textContent = "불러오는 중…";
-  const files = [];
-  for (const f of list) files.push({ name: f.name, buf: await f.arrayBuffer() });
+  for (const f of list) {
+    const buf = await f.arrayBuffer();
+    picked = picked.filter(p => p.name.toLowerCase() !== f.name.toLowerCase());
+    picked.push({ name: f.name, buf });
+  }
+  const files = picked;
   const swfs = files.filter(f => ["FWS", "CWS", "ZWS"].includes(new TextDecoder().decode(new Uint8Array(f.buf, 0, 3))));
   if (!swfs.length) { $("status").textContent = "SWF 파일이 없어"; return; }
-  if (swfs.length === 1) { $("status").textContent = ""; start(files, swfs[0].name); return; }
-  $("status").textContent = "어떤 게 게임 본체야? (나머지는 같은 폴더 파일로 같이 들어가)";
+  $("status").textContent = "고른 파일: " + files.map(f => f.name).join(", ") + " · 더 넣을 파일이 있으면 'SWF 파일 열기'를 다시 눌러. 다 넣었으면 게임 본체를 눌러 실행";
   const box = $("choose");
   box.innerHTML = "";
   for (const f of swfs) {
     const b = document.createElement("button");
     b.textContent = f.name + " (" + Math.round(f.buf.byteLength / 1024) + "KB)";
-    b.onclick = () => { $("status").textContent = ""; start(files, f.name); };
+    b.className = "big";
+    b.onclick = () => { $("status").textContent = ""; start(files, f.name); picked = []; };
     box.appendChild(b);
   }
 };

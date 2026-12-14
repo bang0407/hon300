@@ -77,6 +77,7 @@ public class MainActivity extends Activity {
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
                 i.setType("*/*");
+                i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); // 여러 파일 동시 선택
                 try {
                     startActivityForResult(i, PICK);
                 } catch (Exception e) {
@@ -106,7 +107,13 @@ public class MainActivity extends Activity {
         super.onActivityResult(req, res, data);
         if (req != PICK || pending == null) return;
         Uri[] out = null;
-        if (res == RESULT_OK && data != null && data.getData() != null) out = new Uri[]{data.getData()};
+        if (res == RESULT_OK && data != null) {
+            if (data.getClipData() != null) {
+                android.content.ClipData cd = data.getClipData();
+                out = new Uri[cd.getItemCount()];
+                for (int i = 0; i < out.length; i++) out[i] = cd.getItemAt(i).getUri();
+            } else if (data.getData() != null) out = new Uri[]{data.getData()};
+        }
         pending.onReceiveValue(out);
         pending = null;
     }
