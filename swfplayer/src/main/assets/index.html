@@ -198,9 +198,19 @@ function pressAt(x, y) {
   mx = x; my = y; mouse("pointermove");
   pressed = false; pendingUp = false;
   pressTimer = setTimeout(() => {
-    mouse("pointermove"); mouse("pointerdown", 0); pressed = true;
-    if (pendingUp) pressTimer = setTimeout(() => { mouse("pointerup", 0); pressed = false; }, 90);
-  }, 70);
+    mouse("pointermove");
+    pressTimer = setTimeout(() => {
+      mouse("pointermove"); mouse("pointerdown", 0); pressed = true; tapMark(mx, my);
+      if (pendingUp) pressTimer = setTimeout(() => { mouse("pointerup", 0); pressed = false; }, 130);
+    }, 60);
+  }, 60);
+}
+function tapMark(x, y) {
+  const d = document.createElement("div");
+  d.style.cssText = `position:fixed;left:${x - 14}px;top:${y - 14}px;width:28px;height:28px;border:3px solid #ff3030;border-radius:50%;z-index:9;pointer-events:none;transition:opacity .4s`;
+  document.body.appendChild(d);
+  setTimeout(() => d.style.opacity = "0", 150);
+  setTimeout(() => d.remove(), 600);
 }
 function releasePress() {
   if (pressed) { mouse("pointerup", 0); pressed = false; }
@@ -208,12 +218,16 @@ function releasePress() {
 }
 function mouse(type, button) {
   const c = findCanvas();
-  if (!c) return;
+  if (!c) { console.warn("mouse: canvas 없음"); return; }
   if (type === "pointerdown") mButtons |= (button === 2 ? 2 : 1);
   if (type === "pointerup") mButtons &= ~(button === 2 ? 2 : 1);
   const o = { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: mx, clientY: my, button: type === "pointermove" ? -1 : (button || 0),
     buttons: mButtons, bubbles: true, cancelable: true, composed: true, width: 1, height: 1, pressure: mButtons ? 0.5 : 0 };
-  c.dispatchEvent(new PointerEvent(type, o));
+  const ok = c.dispatchEvent(new PointerEvent(type, o));
+  if (type !== "pointermove") {
+    const r = c.getBoundingClientRect();
+    console.info(`mouse ${type} x=${Math.round(mx)} y=${Math.round(my)} canvas=${Math.round(r.left)},${Math.round(r.top)} ${Math.round(r.width)}x${Math.round(r.height)} dpr=${devicePixelRatio} ok=${ok}`);
+  }
   const cur = $("cur"); cur.style.left = mx + "px"; cur.style.top = my + "px";
 }
 
@@ -271,8 +285,15 @@ ov.addEventListener("pointercancel", ovUp);
 
 // 스틱 켜기/끄기 (끄면 화면 전체가 터치=클릭 → 메뉴·컷신용)
 let stickOn = true;
+try { stickOn = localStorage.getItem("swfstick") !== "0"; } catch (e) {}
 const stickBtn = $("stickBtn");
-function setStick(on) { stickOn = on; stickBtn.textContent = on ? "스틱 켜짐" : "스틱 꺼짐 (전체 클릭)"; stickBtn.classList.toggle("off", !on); }
+function setStick(on) {
+  stickOn = on;
+  stickBtn.textContent = on ? "스틱 켜짐 (전투)" : "스틱 꺼짐 (메뉴·클릭)";
+  stickBtn.classList.toggle("off", !on);
+  if (!on) { releaseKeys(); if (mButtons) mouse("pointerup", 0); }
+  try { localStorage.setItem("swfstick", on ? "1" : "0"); } catch (e) {}
+}
 stickBtn.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); setStick(!stickOn); });
 // 가장자리 여백 (폰 둥근 모서리에 가려지는 버튼 대비)
 let padx = 40;
@@ -370,6 +391,7 @@ function show(playing) {
   for (const id of ["stage", "ov", "menuBtn", "hint"]) $(id).style.display = playing ? "block" : "none";
   $("menuBtn").style.display = playing ? "flex" : "none";
   stickBtn.style.display = playing ? "flex" : "none";
+  if (playing) setStick(stickOn);
   $("btns").style.display = playing ? "block" : "none";
   applyMode();
   if (playing) setTimeout(() => $("hint").style.display = "none", 4000);
