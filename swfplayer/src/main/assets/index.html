@@ -66,6 +66,7 @@ button:active{background:#444}
   <button id="modeBtn"></button>
   <button id="hideBtn">키 버튼 숨기기/보이기</button>
   <button id="keyBtn2">키 설정</button>
+  <button id="logBtn">로그 보기 (문제 생기면 스샷)</button>
   <button id="quit">파일 닫기</button>
 </div>
 
@@ -80,8 +81,19 @@ button:active{background:#444}
   <div style="display:flex;gap:10px"><button id="kSave">저장</button><button id="kReset">기본값</button><button id="kClose">닫기</button></div>
 </div>
 <div id="msg"></div>
+<div id="logBox" style="position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:40;display:none;flex-direction:column;padding:12px;gap:8px">
+  <div style="display:flex;gap:8px"><button id="logClose">닫기</button><button id="logRef">새로고침</button></div>
+  <pre id="logText" style="flex:1;overflow:auto;font:12px/1.35 monospace;color:#ddd;white-space:pre-wrap;user-select:text;-webkit-user-select:text"></pre>
+</div>
 
 <script>
+window.LOG = [];
+{
+  const push = (t, a) => { try { LOG.push(t + " " + [...a].map(x => typeof x === "string" ? x.replace(/%c/g, "") : (x && x.message) || String(x)).join(" ").slice(0, 300)); if (LOG.length > 80) LOG.shift(); } catch (e) {} };
+  for (const k of ["log", "warn", "error", "info"]) { const o = console[k].bind(console); console[k] = (...a) => { push(k.toUpperCase(), a); o(...a); }; }
+  window.addEventListener("error", e => push("ERR", [e.message]));
+  window.addEventListener("unhandledrejection", e => push("REJ", [e.reason]));
+}
 window.RufflePlayer = window.RufflePlayer || {};
 window.RufflePlayer.config = {
   publicPath: "ruffle/", autoplay: "on", unmuteOverlay: "hidden", splashScreen: false,
@@ -113,6 +125,7 @@ window.VFS = new Map();
           const norm = n => n.replace(/\.swf$/, "").replace(/\s*[\(\[]\d+[\)\]]$/, "").replace(/[-_ ]\d+$/, "");
           for (const [k, v] of window.VFS) if (norm(k) === base || k.startsWith(base)) { buf = v; break; }
         }
+        console.info("vfs 요청: " + name + (buf ? " → OK " + buf.byteLength + "B" : " → 없음"));
         if (buf) return Promise.resolve(new Response(buf.slice(0), { status: 200, headers: { "Content-Type": "application/x-shockwave-flash" } }));
         console.warn("vfs: 없는 파일 요청", name);
         if (window.onMissing) window.onMissing(name);
@@ -283,11 +296,13 @@ async function play(files, name) {
   curName = name;
   show(true);
   buildButtons();
-  const url = "vfs/" + encodeURIComponent(name);
+  // 절대 주소로 넘겨야 게임이 옆 파일(mrsound.swf)을 상대경로로 찾을 수 있음
+  const url = new URL("vfs/" + encodeURIComponent(name), location.href).href;
+  window.RufflePlayer.config.base = new URL("vfs/", location.href).href;
   try {
-    await player.ruffle().load({ url });
+    await player.ruffle().load({ url, base: new URL("vfs/", location.href).href });
   } catch (e) {
-    try { await player.load({ url }); } catch (e2) { msg("실행 실패: " + (e2.message || e2), 4000); }
+    try { await player.load({ url, base: new URL("vfs/", location.href).href }); } catch (e2) { msg("실행 실패: " + (e2.message || e2), 4000); }
   }
   canvas = null;
   setTimeout(() => { if (player) player.focus({ preventScroll: true }); }, 300);
@@ -358,6 +373,10 @@ $("reopen").onclick = async () => { const v = await loadLast(); if (v) play(v.fi
 $("menuBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); releaseKeys(); $("menu").style.display = "flex"; });
 $("resume").onclick = () => { $("menu").style.display = "none"; if (player) player.focus({ preventScroll: true }); };
 $("quit").onclick = close;
+const showLog = () => { $("logText").textContent = (navigator.userAgent + "\n\n" + LOG.slice(-40).join("\n")); $("logBox").style.display = "flex"; };
+$("logBtn").onclick = showLog;
+$("logRef").onclick = showLog;
+$("logClose").onclick = () => $("logBox").style.display = "none";
 let btnsHidden = false;
 $("hideBtn").onclick = () => { btnsHidden = !btnsHidden; $("btns").style.visibility = btnsHidden ? "hidden" : "visible"; $("menu").style.display = "none"; };
 $("modeBtn").onclick = () => { mode = mode === "tap" ? "pad" : "tap"; try { localStorage.setItem("swfmode", mode); } catch (e) {} applyMode(); };
@@ -382,6 +401,7 @@ $("kSave").onclick = () => {
 // 안드로이드 뒤로가기: true 를 돌려주면 앱 종료
 window.onMissing = name => msg("게임이 '" + name + "' 파일을 찾는데 없어. ≡ → 파일 닫기 → 그 파일까지 같이 넣어서 다시 열어줘", 9000);
 window.onBack = () => {
+  if ($("logBox").style.display === "flex") { $("logBox").style.display = "none"; return false; }
   if ($("keys").style.display === "flex") { $("keys").style.display = "none"; return false; }
   if ($("menu").style.display === "flex") { $("menu").style.display = "none"; return false; }
   if (player) { releaseKeys(); $("menu").style.display = "flex"; return false; }
