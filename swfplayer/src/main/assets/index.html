@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>SWF 플레이어</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+html,body{width:100%;height:100%;background:#000;color:#eee;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+button{font:inherit;color:#fff;background:#2a2a2a;border:2px solid #555;border-radius:10px;padding:12px 18px;min-height:44px}
+button:active{background:#444}
+#home{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:20px;background:#151515}
+#home h1{font-size:30px;color:#fff}
+#home p{color:#999;text-align:center;max-width:560px}
+#home .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
+#home .big{background:#b01818;border-color:#e03030;font-size:18px;padding:14px 26px}
+#stage{position:fixed;inset:0;display:none}
+#stage ruffle-player{width:100%;height:100%;display:block}
+#ov{position:fixed;inset:0;display:none;touch-action:none;z-index:5}
+.knob{position:fixed;width:150px;height:150px;margin:-75px 0 0 -75px;border:3px solid rgba(255,255,255,.35);border-radius:50%;pointer-events:none;display:none;z-index:6}
+.knob i{position:absolute;left:50%;top:50%;width:60px;height:60px;margin:-30px 0 0 -30px;border-radius:50%;background:rgba(255,255,255,.35)}
+#hint{position:fixed;left:24px;bottom:22px;color:rgba(255,255,255,.35);font-size:13px;pointer-events:none;z-index:6;display:none}
+#btns{position:fixed;right:10px;bottom:10px;display:none;grid-template-columns:repeat(2,64px);gap:8px;z-index:7}
+#btns div,#fire,#menuBtn{width:64px;height:64px;border-radius:50%;background:rgba(255,255,255,.14);border:2px solid rgba(255,255,255,.4);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:15px;touch-action:none}
+#btns div.on,#fire.on{background:rgba(255,80,80,.45)}
+#fire{position:fixed;right:160px;bottom:16px;width:92px;height:92px;display:none;z-index:7;background:rgba(200,30,30,.35)}
+#menuBtn{position:fixed;left:10px;top:10px;width:46px;height:46px;font-size:20px;z-index:8;display:none}
+#cur{position:fixed;width:26px;height:26px;margin:-13px 0 0 -13px;border:2px solid #f44;border-radius:50%;pointer-events:none;z-index:6;display:none}
+#cur::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#f44;border-radius:50%}
+#menu,#keys{position:fixed;inset:0;background:rgba(0,0,0,.85);display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;z-index:20;padding:20px}
+#menu .t{font-size:20px;margin-bottom:6px}
+#keys{justify-content:flex-start;overflow:auto}
+#keys label{display:flex;gap:10px;align-items:center;width:100%;max-width:560px}
+#keys label span{flex:0 0 120px;color:#aaa}
+#keys input{flex:1;font-size:16px;padding:10px;background:#222;color:#fff;border:1px solid #555;border-radius:8px}
+#keys small{color:#888;max-width:560px}
+#msg{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:rgba(0,0,0,.7);padding:8px 14px;border-radius:8px;z-index:30;display:none}
+</style>
+</head>
+<body>
+<div id="home">
+  <h1>SWF 플레이어</h1>
+  <p>Madness Interactive 같은 플래시 게임(.swf)을 터치로 플레이. 파일은 폰 안에서만 열리고 어디로도 보내지 않아.</p>
+  <div class="row">
+    <button class="big" id="pick">SWF 파일 열기</button>
+    <button id="reopen" style="display:none">마지막 파일 다시 열기</button>
+  </div>
+  <div class="row"><button id="keyBtn1">키 설정</button></div>
+  <p id="status"></p>
+  <input type="file" id="file" accept=".swf,application/x-shockwave-flash,*/*" style="display:none">
+</div>
+
+<div id="stage"></div>
+<div id="ov"></div>
+<div class="knob" id="knob"><i></i></div>
+<div id="cur"></div>
+<div id="hint">왼쪽 드래그 이동 · 오른쪽 터치 조준/클릭</div>
+<div id="btns"></div>
+<div id="fire">클릭</div>
+<div id="menuBtn">≡</div>
+
+<div id="menu">
+  <div class="t">메뉴</div>
+  <button id="resume">계속하기</button>
+  <button id="modeBtn"></button>
+  <button id="keyBtn2">키 설정</button>
+  <button id="quit">파일 닫기</button>
+</div>
+
+<div id="keys">
+  <div class="t" style="font-size:20px;margin:10px 0">키 설정</div>
+  <label><span>스틱 위</span><input id="kUp"></label>
+  <label><span>스틱 왼쪽</span><input id="kLeft"></label>
+  <label><span>스틱 아래</span><input id="kDown"></label>
+  <label><span>스틱 오른쪽</span><input id="kRight"></label>
+  <label><span>버튼 (쉼표로)</span><input id="kBtns"></label>
+  <small>키 이름 예: a, w, 1, Space, Shift, Control, Enter, Escape, ArrowUp, Tab. 버튼에 LMB(왼클릭), RMB(우클릭)도 쓸 수 있어. 게임마다 조작키가 다르니 안 맞으면 여기서 바꿔.</small>
+  <div style="display:flex;gap:10px"><button id="kSave">저장</button><button id="kReset">기본값</button><button id="kClose">닫기</button></div>
+</div>
+<div id="msg"></div>
+
+<script>
+window.RufflePlayer = window.RufflePlayer || {};
+window.RufflePlayer.config = {
+  publicPath: "ruffle/", autoplay: "on", unmuteOverlay: "hidden", splashScreen: false,
+  contextMenu: "off", letterbox: "on", openUrlMode: "deny",
+  allowNetworking: "none", warnOnUnsupportedContent: false, showSwfDownload: false, polyfills: false
+};
+// 가짜 포인터 ID로 setPointerCapture 가 에러 나지 않게
+{
+  const sp = Element.prototype.setPointerCapture, rp = Element.prototype.releasePointerCapture;
+  Element.prototype.setPointerCapture = function (id) { try { return sp.call(this, id); } catch (e) {} };
+  Element.prototype.releasePointerCapture = function (id) { try { return rp.call(this, id); } catch (e) {} };
+}
+</script>
+<script src="ruffle/ruffle.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const DEF = { up: "w", left: "a", down: "s", right: "d", btns: "Space,e,q,Shift,r,f" };
+let cfg = Object.assign({}, DEF), mode = "tap";
+try { Object.assign(cfg, JSON.parse(localStorage.getItem("swfcfg") || "{}")); mode = localStorage.getItem("swfmode") || "tap"; } catch (e) {}
+
+let player = null, canvas = null, curName = "";
+const msg = (t, ms = 1800) => { const m = $("msg"); m.textContent = t; m.style.display = "block"; clearTimeout(msg.t); msg.t = setTimeout(() => m.style.display = "none", ms); };
+
+// ---------- 키 이벤트 ----------
+function keyInfo(k) {
+  const n = k.trim();
+  const low = n.toLowerCase();
+  const named = { space: [" ", "Space", 32], shift: ["Shift", "ShiftLeft", 16], control: ["Control", "ControlLeft", 17], ctrl: ["Control", "ControlLeft", 17],
+    alt: ["Alt", "AltLeft", 18], enter: ["Enter", "Enter", 13], escape: ["Escape", "Escape", 27], esc: ["Escape", "Escape", 27], tab: ["Tab", "Tab", 9],
+    arrowup: ["ArrowUp", "ArrowUp", 38], arrowdown: ["ArrowDown", "ArrowDown", 40], arrowleft: ["ArrowLeft", "ArrowLeft", 37], arrowright: ["ArrowRight", "ArrowRight", 39],
+    backspace: ["Backspace", "Backspace", 8] };
+  if (named[low]) return named[low];
+  if (n === " ") return named.space;
+  if (/^[a-z]$/i.test(n)) return [low, "Key" + n.toUpperCase(), n.toUpperCase().charCodeAt(0)];
+  if (/^[0-9]$/.test(n)) return [n, "Digit" + n, n.charCodeAt(0)];
+  return [n, n, 0];
+}
+const down = new Set();
+function key(k, isDown) {
+  if (!player || !k) return;
+  const [kk, code, kc] = keyInfo(k);
+  if (isDown === down.has(code)) return;
+  isDown ? down.add(code) : down.delete(code);
+  const ev = new KeyboardEvent(isDown ? "keydown" : "keyup", { key: kk, code, keyCode: kc, which: kc, bubbles: true, cancelable: true, composed: true });
+  player.dispatchEvent(ev);
+}
+function releaseKeys() { for (const c of [...down]) { const ev = new KeyboardEvent("keyup", { code: c, key: c, bubbles: true, composed: true }); down.delete(c); if (player) player.dispatchEvent(ev); } }
+
+// ---------- 마우스 이벤트 ----------
+let mx = innerWidth * 0.6, my = innerHeight * 0.5, mButtons = 0;
+function findCanvas() {
+  if (canvas && canvas.isConnected) return canvas;
+  const r = player && player.shadowRoot;
+  canvas = r ? r.querySelector("canvas") : null;
+  return canvas;
+}
+function mouse(type, button) {
+  const c = findCanvas();
+  if (!c) return;
+  if (type === "pointerdown") mButtons |= (button === 2 ? 2 : 1);
+  if (type === "pointerup") mButtons &= ~(button === 2 ? 2 : 1);
+  const o = { pointerId: 1, pointerType: "mouse", isPrimary: true, clientX: mx, clientY: my, button: type === "pointermove" ? -1 : (button || 0),
+    buttons: mButtons, bubbles: true, cancelable: true, composed: true, width: 1, height: 1, pressure: mButtons ? 0.5 : 0 };
+  c.dispatchEvent(new PointerEvent(type, o));
+  const cur = $("cur"); cur.style.left = mx + "px"; cur.style.top = my + "px";
+}
+
+// ---------- 터치 오버레이 ----------
+const ov = $("ov"), knob = $("knob"), kInner = knob.firstElementChild;
+let stickId = null, sx = 0, sy = 0, aimId = null, lastX = 0, lastY = 0;
+const R = 70;
+function stickUpdate(x, y) {
+  let dx = x - sx, dy = y - sy;
+  const len = Math.hypot(dx, dy);
+  if (len > R) { sx = x - dx / len * R; sy = y - dy / len * R; dx = x - sx; dy = y - sy; knob.style.left = sx + "px"; knob.style.top = sy + "px"; }
+  kInner.style.transform = `translate(${dx}px,${dy}px)`;
+  const nx = dx / R, ny = dy / R;
+  key(cfg.left, nx < -0.35); key(cfg.right, nx > 0.35);
+  key(cfg.up, ny < -0.5); key(cfg.down, ny > 0.55);
+}
+ov.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  ov.setPointerCapture(e.pointerId);
+  if (e.clientX < innerWidth * 0.38 && stickId === null) {
+    stickId = e.pointerId; sx = e.clientX; sy = e.clientY;
+    knob.style.left = sx + "px"; knob.style.top = sy + "px"; knob.style.display = "block";
+    stickUpdate(e.clientX, e.clientY);
+  } else if (aimId === null) {
+    aimId = e.pointerId; lastX = e.clientX; lastY = e.clientY;
+    if (mode === "tap") { mx = e.clientX; my = e.clientY; mouse("pointermove"); mouse("pointerdown", 0); }
+  }
+  if (player) player.focus({ preventScroll: true });
+});
+ov.addEventListener("pointermove", e => {
+  if (e.pointerId === stickId) stickUpdate(e.clientX, e.clientY);
+  else if (e.pointerId === aimId) {
+    if (mode === "tap") { mx = e.clientX; my = e.clientY; }
+    else { mx = Math.max(0, Math.min(innerWidth, mx + (e.clientX - lastX) * 1.6)); my = Math.max(0, Math.min(innerHeight, my + (e.clientY - lastY) * 1.6)); }
+    lastX = e.clientX; lastY = e.clientY;
+    mouse("pointermove");
+  }
+});
+function ovUp(e) {
+  if (e.pointerId === stickId) { stickId = null; knob.style.display = "none"; key(cfg.left, false); key(cfg.right, false); key(cfg.up, false); key(cfg.down, false); }
+  else if (e.pointerId === aimId) { aimId = null; if (mode === "tap") mouse("pointerup", 0); }
+}
+ov.addEventListener("pointerup", ovUp);
+ov.addEventListener("pointercancel", ovUp);
+
+// 키 버튼
+function buildButtons() {
+  const box = $("btns");
+  box.innerHTML = "";
+  const list = cfg.btns.split(",").map(s => s.trim()).filter(Boolean).slice(0, 10);
+  for (const k of list) {
+    const d = document.createElement("div");
+    d.textContent = k.length > 6 ? k.slice(0, 6) : k;
+    const press = on => {
+      d.classList.toggle("on", on);
+      if (k.toUpperCase() === "LMB" || k.toUpperCase() === "RMB") mouse(on ? "pointerdown" : "pointerup", k.toUpperCase() === "RMB" ? 2 : 0);
+      else key(k, on);
+    };
+    d.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); d.setPointerCapture(e.pointerId); press(true); if (player) player.focus({ preventScroll: true }); });
+    d.addEventListener("pointerup", e => { e.stopPropagation(); press(false); });
+    d.addEventListener("pointercancel", () => press(false));
+    box.appendChild(d);
+  }
+}
+const fire = $("fire");
+fire.addEventListener("pointerdown", e => { e.preventDefault(); fire.setPointerCapture(e.pointerId); fire.classList.add("on"); mouse("pointerdown", 0); });
+fire.addEventListener("pointerup", () => { fire.classList.remove("on"); mouse("pointerup", 0); });
+fire.addEventListener("pointercancel", () => { fire.classList.remove("on"); mouse("pointerup", 0); });
+
+function applyMode() {
+  $("modeBtn").textContent = mode === "tap" ? "조작: 터치 = 조준+클릭 (바꾸기)" : "조작: 트랙패드 조준 + 클릭 버튼 (바꾸기)";
+  const playing = !!player;
+  fire.style.display = playing && mode === "pad" ? "flex" : "none";
+  $("cur").style.display = playing && mode === "pad" ? "block" : "none";
+}
+
+// ---------- 화면 전환 ----------
+function show(playing) {
+  $("home").style.display = playing ? "none" : "flex";
+  for (const id of ["stage", "ov", "menuBtn", "hint"]) $(id).style.display = playing ? "block" : "none";
+  $("menuBtn").style.display = playing ? "flex" : "none";
+  $("btns").style.display = playing ? "grid" : "none";
+  applyMode();
+  if (playing) setTimeout(() => $("hint").style.display = "none", 4000);
+}
+
+async function play(buf, name) {
+  if (!window.RufflePlayer || !window.RufflePlayer.newest) { $("status").textContent = "Ruffle 로딩 실패"; return; }
+  close();
+  const ruffle = window.RufflePlayer.newest();
+  player = ruffle.createPlayer();
+  $("stage").appendChild(player);
+  curName = name;
+  show(true);
+  buildButtons();
+  try {
+    await player.ruffle().load({ data: new Uint8Array(buf) });
+  } catch (e) {
+    try { await player.load({ data: new Uint8Array(buf) }); } catch (e2) { msg("실행 실패: " + (e2.message || e2), 4000); }
+  }
+  canvas = null;
+  setTimeout(() => { if (player) player.focus({ preventScroll: true }); }, 300);
+}
+
+function close() {
+  releaseKeys();
+  if (mButtons) mouse("pointerup", 0);
+  mButtons = 0;
+  if (player) { try { player.remove(); } catch (e) {} }
+  player = null; canvas = null;
+  $("menu").style.display = "none";
+  show(false);
+}
+
+// ---------- 마지막 파일 저장 (IndexedDB) ----------
+function db() {
+  return new Promise((ok, no) => {
+    try {
+      const r = indexedDB.open("swfplayer", 1);
+      r.onupgradeneeded = () => r.result.createObjectStore("f");
+      r.onsuccess = () => ok(r.result);
+      r.onerror = () => no(r.error);
+    } catch (e) { no(e); }
+  });
+}
+async function saveLast(buf, name) {
+  try { const d = await db(); const t = d.transaction("f", "readwrite"); t.objectStore("f").put({ buf, name }, "last"); } catch (e) {}
+}
+async function loadLast() {
+  try {
+    const d = await db();
+    return await new Promise(ok => { const r = d.transaction("f").objectStore("f").get("last"); r.onsuccess = () => ok(r.result); r.onerror = () => ok(null); });
+  } catch (e) { return null; }
+}
+loadLast().then(v => { if (v) { const b = $("reopen"); b.style.display = "inline-block"; b.textContent = "다시 열기: " + v.name; } });
+
+$("pick").onclick = () => $("file").click();
+$("file").onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $("status").textContent = "불러오는 중…";
+  const buf = await f.arrayBuffer();
+  const head = new TextDecoder().decode(new Uint8Array(buf, 0, 3));
+  if (!["FWS", "CWS", "ZWS"].includes(head)) { $("status").textContent = "SWF 파일이 아니야 (" + f.name + ")"; return; }
+  $("status").textContent = "";
+  saveLast(buf, f.name);
+  play(buf, f.name);
+  e.target.value = "";
+};
+$("reopen").onclick = async () => { const v = await loadLast(); if (v) play(v.buf, v.name); };
+
+// 메뉴
+$("menuBtn").addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); releaseKeys(); $("menu").style.display = "flex"; });
+$("resume").onclick = () => { $("menu").style.display = "none"; if (player) player.focus({ preventScroll: true }); };
+$("quit").onclick = close;
+$("modeBtn").onclick = () => { mode = mode === "tap" ? "pad" : "tap"; try { localStorage.setItem("swfmode", mode); } catch (e) {} applyMode(); };
+
+// 키 설정
+function openKeys() {
+  $("kUp").value = cfg.up; $("kLeft").value = cfg.left; $("kDown").value = cfg.down; $("kRight").value = cfg.right; $("kBtns").value = cfg.btns;
+  $("keys").style.display = "flex";
+}
+$("keyBtn1").onclick = openKeys;
+$("keyBtn2").onclick = openKeys;
+$("kClose").onclick = () => $("keys").style.display = "none";
+$("kReset").onclick = () => { cfg = Object.assign({}, DEF); openKeys(); };
+$("kSave").onclick = () => {
+  cfg = { up: $("kUp").value.trim() || DEF.up, left: $("kLeft").value.trim() || DEF.left, down: $("kDown").value.trim() || DEF.down, right: $("kRight").value.trim() || DEF.right, btns: $("kBtns").value };
+  try { localStorage.setItem("swfcfg", JSON.stringify(cfg)); } catch (e) {}
+  buildButtons();
+  $("keys").style.display = "none";
+  msg("저장했어");
+};
+
+// 안드로이드 뒤로가기: true 를 돌려주면 앱 종료
+window.onBack = () => {
+  if ($("keys").style.display === "flex") { $("keys").style.display = "none"; return false; }
+  if ($("menu").style.display === "flex") { $("menu").style.display = "none"; return false; }
+  if (player) { releaseKeys(); $("menu").style.display = "flex"; return false; }
+  return true;
+};
+document.addEventListener("visibilitychange", () => { if (document.hidden) { releaseKeys(); if (mButtons) mouse("pointerup", 0); } });
+applyMode();
+}
+</script>
+</body>
+</html>

@@ -20,16 +20,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
-      - name: Build debug APK
+      - name: Ruffle (flash emulator) into swfplayer assets
+        run: |
+          npm pack @ruffle-rs/ruffle@0.8.0
+          tar xzf ruffle-rs-ruffle-0.8.0.tgz
+          mkdir -p swfplayer/src/main/assets/ruffle
+          cp package/ruffle.js package/*.wasm package/LICENSE_* swfplayer/src/main/assets/ruffle/
+      - name: Build debug APKs
         run: gradle assembleDebug --no-daemon
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk hon300-${{ github.run_number }}.apk
+      - name: Rename APKs
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk hon300-${{ github.run_number }}.apk
+          cp swfplayer/build/outputs/apk/debug/swfplayer-debug.apk swfplayer-${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: hon300-apk
-          path: hon300-${{ github.run_number }}.apk
+          name: apks
+          path: "*.apk"
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
           name: 혼자서 300 빌드 ${{ github.run_number }}
-          files: hon300-${{ github.run_number }}.apk
+          files: |
+            hon300-${{ github.run_number }}.apk
+            swfplayer-${{ github.run_number }}.apk
