@@ -106,9 +106,16 @@ window.VFS = new Map();
       const i = u.pathname.indexOf("/vfs/");
       if (u.origin === location.origin && i >= 0) {
         const name = decodeURIComponent(u.pathname.slice(i + 5)).split("/").pop().toLowerCase();
-        const buf = window.VFS.get(name);
+        let buf = window.VFS.get(name);
+        if (!buf) {
+          // 폰이 이름을 바꿔 저장한 경우 대비: "mrsound (1).swf", "mrsound-1.swf" 같은 것도 찾기
+          const base = name.replace(/\.swf$/, "");
+          const norm = n => n.replace(/\.swf$/, "").replace(/\s*[\(\[]\d+[\)\]]$/, "").replace(/[-_ ]\d+$/, "");
+          for (const [k, v] of window.VFS) if (norm(k) === base || k.startsWith(base)) { buf = v; break; }
+        }
         if (buf) return Promise.resolve(new Response(buf.slice(0), { status: 200, headers: { "Content-Type": "application/x-shockwave-flash" } }));
         console.warn("vfs: 없는 파일 요청", name);
+        if (window.onMissing) window.onMissing(name);
         return Promise.resolve(new Response("", { status: 404 }));
       }
     } catch (e) {}
@@ -373,6 +380,7 @@ $("kSave").onclick = () => {
 };
 
 // 안드로이드 뒤로가기: true 를 돌려주면 앱 종료
+window.onMissing = name => msg("게임이 '" + name + "' 파일을 찾는데 없어. ≡ → 파일 닫기 → 그 파일까지 같이 넣어서 다시 열어줘", 9000);
 window.onBack = () => {
   if ($("keys").style.display === "flex") { $("keys").style.display = "none"; return false; }
   if ($("menu").style.display === "flex") { $("menu").style.display = "none"; return false; }
