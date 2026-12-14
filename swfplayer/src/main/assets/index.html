@@ -14,7 +14,9 @@ button:active{background:#444}
 #home p{color:#999;text-align:center;max-width:560px}
 #home .row{display:flex;gap:10px;flex-wrap:wrap;justify-content:center}
 #home .big{background:#b01818;border-color:#e03030;font-size:18px;padding:14px 26px}
-#stage{position:fixed;inset:0;display:none}
+#stage{position:fixed;top:0;bottom:0;left:var(--padx,40px);right:var(--padx,40px);display:none}
+#stickBtn{position:fixed;left:66px;top:10px;height:46px;padding:0 14px;border-radius:23px;background:rgba(255,255,255,.12);border:2px solid rgba(255,255,255,.4);color:#fff;font-weight:700;font-size:15px;display:none;align-items:center;z-index:8;touch-action:none}
+#stickBtn.off{background:rgba(255,200,0,.35);border-color:#fc0}
 #stage ruffle-player{width:100%;height:100%;display:block}
 #ov{position:fixed;inset:0;display:none;touch-action:none;z-index:5}
 .knob{position:fixed;width:150px;height:150px;margin:-75px 0 0 -75px;border:3px solid rgba(255,255,255,.35);border-radius:50%;pointer-events:none;display:none;z-index:6}
@@ -65,6 +67,7 @@ button:active{background:#444}
 <div id="fire">클릭</div>
 <div id="editBar"><span>버튼을 끌어서 옮겨</span><button id="eSmall">작게</button><button id="eBig">크게</button><button id="eReset">기본 위치</button><button id="eDone">완료</button></div>
 <div id="menuBtn">≡</div>
+<div id="stickBtn">스틱 켜짐</div>
 
 <div id="menu">
   <div class="t">메뉴</div>
@@ -72,6 +75,7 @@ button:active{background:#444}
   <button id="modeBtn"></button>
   <button id="editBtn">버튼 위치·크기 편집</button>
   <button id="hideBtn">키 버튼 숨기기/보이기</button>
+  <button id="padBtn"></button>
   <button id="keyBtn2">키 설정</button>
   <button id="logBtn">로그 보기 (문제 생기면 스샷)</button>
   <button id="quit">파일 닫기</button>
@@ -229,7 +233,7 @@ function stickUpdate(x, y) {
 ov.addEventListener("pointerdown", e => {
   e.preventDefault();
   ov.setPointerCapture(e.pointerId);
-  if (e.clientX < innerWidth * 0.38 && stickId === null) {
+  if (stickOn && e.clientX < innerWidth * 0.4 && e.clientY > innerHeight * 0.35 && stickId === null) {
     stickId = e.pointerId; sx = e.clientX; sy = e.clientY;
     stickT = performance.now(); stickX0 = sx; stickY0 = sy; stickMoved = false;
     knob.style.left = sx + "px"; knob.style.top = sy + "px"; knob.style.display = "block";
@@ -264,6 +268,18 @@ function ovUp(e) {
 }
 ov.addEventListener("pointerup", ovUp);
 ov.addEventListener("pointercancel", ovUp);
+
+// 스틱 켜기/끄기 (끄면 화면 전체가 터치=클릭 → 메뉴·컷신용)
+let stickOn = true;
+const stickBtn = $("stickBtn");
+function setStick(on) { stickOn = on; stickBtn.textContent = on ? "스틱 켜짐" : "스틱 꺼짐 (전체 클릭)"; stickBtn.classList.toggle("off", !on); }
+stickBtn.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); setStick(!stickOn); });
+// 가장자리 여백 (폰 둥근 모서리에 가려지는 버튼 대비)
+let padx = 40;
+try { const v = localStorage.getItem("swfpadx"); if (v !== null) padx = +v; } catch (e) {}
+function applyPad() { document.documentElement.style.setProperty("--padx", padx + "px"); $("padBtn").textContent = "화면 양옆 여백: " + (padx ? padx + "px" : "없음") + " (바꾸기)"; }
+$("padBtn").onclick = () => { padx = padx === 0 ? 40 : padx === 40 ? 80 : 0; try { localStorage.setItem("swfpadx", padx); } catch (e) {} applyPad(); };
+applyPad();
 
 // 키 버튼 (위치·크기 저장: 화면 비율 %)
 let layout = { size: 64, pos: {} }, editing = false;
@@ -353,6 +369,7 @@ function show(playing) {
   $("home").style.display = playing ? "none" : "flex";
   for (const id of ["stage", "ov", "menuBtn", "hint"]) $(id).style.display = playing ? "block" : "none";
   $("menuBtn").style.display = playing ? "flex" : "none";
+  stickBtn.style.display = playing ? "flex" : "none";
   $("btns").style.display = playing ? "block" : "none";
   applyMode();
   if (playing) setTimeout(() => $("hint").style.display = "none", 4000);
